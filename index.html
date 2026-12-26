@@ -294,7 +294,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     </div>
   </div>
 </div>
-<script src="engine.js?v=202612270841"></script>
-<script src="app.js?v=202612270841"></script>
+<script>
+(function () { var BUILD = '202612270843'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+  if (!/github\.io$/.test(location.hostname)) return;
+  fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
+    if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
+    var k = 'sr-reload-' + t; try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch (e) { /* 저장소를 못 쓰면 한 번만 시도 */ }
+    var u = new URL(location.href); u.searchParams.set('v', t); location.replace(u.toString());
+  }).catch(function () { /* 오프라인이면 그대로 실행 */ });
+})();
+</script>
+<script src="engine.js?v=202612270843"></script>
+<script src="app.js?v=202612270843"></script>
 </body>
 </html>
