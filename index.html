@@ -41,10 +41,11 @@ body {
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.app { position: relative; height: 100%; }
+.app { position: relative; height: 100%; display: flex; flex-direction: column; }
+.stage { position: relative; flex: 1; min-height: 0; }
 
 /* 악보 */
-.sheet { position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch;
+.sheet { position: absolute; inset: 0; overflow: auto; z-index: 1; -webkit-overflow-scrolling: touch;
  background-color: var(--paper);
  background-image:
   radial-gradient(ellipse at 50% 40%, rgba(255,250,235,.55) 0%, rgba(255,250,235,0) 60%),
@@ -74,24 +75,37 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .piano svg { width: 28px; height: 28px; }
 .piano[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
-/* 설정 서랍 */
-.scrim { position: absolute; inset: 0; z-index: 15; background: rgba(0, 0, 0, 0.62); }
+/* 재생 / 새 악보 버튼: 악보 위 양쪽 끝에 떠 있다 */
+.tb { position: absolute; top: 10px; z-index: 10; width: 48px; height: 48px; display: grid; place-items: center; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.28); }
+#playBtn { left: 10px; } #newBtn { right: 10px; }
+.tb svg { width: 26px; height: 26px; }
+#playBtn.on { background: var(--red); border-color: var(--red); color: #fff; }
+#playBtn svg { fill: currentColor; stroke: none; }
+@media (max-width: 560px) { .tb { width: 44px; height: 44px; top: 8px; } #playBtn { left: 8px; } #newBtn { right: 8px; } }
+/* 악보 위 제목/템포가 곧 설정 버튼 */
+.sheet .tt { cursor: pointer; text-decoration: underline dotted rgba(36,29,22,.5); text-underline-offset: 5px; }
+.sheet .tempo { cursor: pointer; }
+
+/* 선택한 칩의 설정 컨트롤: 악보 위에 떠 있는 카드 */
+.scrim { position: absolute; inset: 0; z-index: 15; background: rgba(0, 0, 0, 0.5); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 .scrim[hidden] { display: none; }
 .drawer {
-  position: absolute; z-index: 20; top: 66px; left: 10px; right: 10px; max-height: calc(100% - 150px); overflow: auto;
-  display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; padding: 12px;
-  background: rgba(16, 20, 26, 0.96); border: 1px solid var(--line); border-radius: 16px;
-  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
+  position: absolute; z-index: 20; top: 8px; left: 50%; width: min(820px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; transform: translateX(-50%);
+  padding: 10px; background: rgba(16, 20, 26, 0.97); border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45); animation: pop .18s ease-out;
 }
+@keyframes pop { from { opacity: 0; transform: translateX(-50%) translateY(-8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 .drawer[hidden] { display: none; }
+.drawer > .panel { display: none; }
+.drawer[data-open="style"] > .p-style, .drawer[data-open="scale"] > .p-scale, .drawer[data-open="level"] > .p-level, .drawer[data-open="tempo"] > .p-tempo { display: block; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
 .panel h2 { margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; line-height: 1.3; }
-.panel h2 .hl { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.panel h2 .hl { font-size: 18px; font-weight: 700; color: var(--text); }
 .panel h2 .hv { font-size: 18px; font-weight: 700; color: var(--accent); text-align: right; font-variant-numeric: tabular-nums; }
 .panel h2 .hv.gold { color: #f3d98a; }
 
 /* 조성 선택: 입체 건반 */
-.kbody { position: relative; padding: 30px 34px 30px; border-radius: 16px 16px 10px 10px; cursor: pointer; flex: none; color: #2a3340;
+.kbody { position: relative; padding: calc(var(--kw) * .5) calc(var(--kw) * .5) calc(var(--kw) * .45); border-radius: 16px 16px 10px 10px; cursor: pointer; flex: none; color: #2a3340;
   background: linear-gradient(180deg, #fbfbfd 0%, #e9ecf1 55%, #d5dae2 100%);
   border: 1px solid #9aa4b3;
   box-shadow: inset 0 1px 0 #fff, inset 0 -8px 10px rgba(0,0,0,.10), 0 10px 18px rgba(0,0,0,.45); transition: background .15s; }
@@ -121,19 +135,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .cs.front .refl img.off { opacity: 0; }
 .cs.front .face.on { box-shadow: 0 0 0 3px var(--accent); }
 .cs img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; -webkit-user-drag: none; }
-.drawer > .panel { flex: 1 1 auto; }
-.drawer > .panel:first-child { flex: 1 1 100%; }
-.keybox { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
-.kb { position: relative; width: calc(var(--kw) * 7); height: 128px; flex: none; }
+.keybox { display: flex; justify-content: center; padding: 6px 0 12px; }
+.p-scale { --kw: clamp(36px, calc((100vw - 80px) / 8), 92px); }
+.kb { position: relative; width: calc(var(--kw) * 7); height: calc(var(--kw) * 2.3); flex: none; }
 /* 건반 위쪽의 어두운 펠트(키 슬립) */
 .kb::before { content: ""; position: absolute; left: -3px; right: -3px; top: -7px; height: 9px; border-radius: 3px 3px 0 0; z-index: 3; pointer-events: none;
   background: linear-gradient(180deg, #4a1014 0%, #7a1c22 55%, #2a0a0d 100%); box-shadow: 0 2px 3px rgba(0,0,0,.5); }
 .wk {
-  position: absolute; top: 0; height: 128px; width: var(--kw); padding: 0 0 8px; margin: 0;
+  position: absolute; top: 0; height: calc(var(--kw) * 2.3); width: var(--kw); padding: 0 0 calc(var(--kw) * .12); margin: 0;
   background: linear-gradient(180deg, #d9dde4 0%, #fdfdfe 14%, #f6f7f9 70%, #e4e7ec 100%);
   color: #2a3340; border: 0; border-left: 1px solid #b7bfca; border-right: 1px solid #c3cad4; border-radius: 0 0 6px 6px;
   display: flex; align-items: flex-end; justify-content: center;
-  font-weight: 600; font-size: 13px; transform: translateY(0);
+  font-weight: 600; font-size: clamp(13px, calc(var(--kw) * .27), 22px); transform: translateY(0);
   box-shadow: 0 7px 0 #b9c0cb, 0 9px 8px rgba(0,0,0,.42), inset 0 -3px 4px rgba(0,0,0,.08);
   transition: transform .07s ease-out, box-shadow .07s ease-out, background .07s;
 }
@@ -145,9 +158,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   box-shadow: 0 1px 0 #7fa8a2, 0 2px 3px rgba(0,0,0,.35), inset 0 6px 8px rgba(0,0,0,.18), inset 0 -2px 3px rgba(255,255,255,.25);
 }
 .bk {
-  position: absolute; top: 0; height: 80px; width: calc(var(--kw) * 0.66); z-index: 2; padding: 0 0 6px; margin: 0;
+  position: absolute; top: 0; height: calc(var(--kw) * 1.42); width: calc(var(--kw) * 0.66); z-index: 2; padding: 0 0 6px; margin: 0;
   background: linear-gradient(180deg, #4b535f 0%, #1a1f27 9%, #0c0f14 78%, #1b2028 100%);
-  border: 0; border-radius: 0 0 5px 5px; color: #e9eef5; font-size: 12px; font-weight: 600;
+  border: 0; border-radius: 0 0 5px 5px; color: #e9eef5; font-size: clamp(11px, calc(var(--kw) * .22), 18px); font-weight: 600;
   display: flex; align-items: flex-end; justify-content: center; transform: translateY(0);
   box-shadow: inset 1px 0 0 rgba(255,255,255,.12), inset -1px 0 0 rgba(0,0,0,.6), 0 6px 0 #05070a, 0 9px 8px rgba(0,0,0,.55);
   transition: transform .07s ease-out, box-shadow .07s ease-out, background .07s;
@@ -213,48 +226,27 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .hint { margin-top: 8px; color: var(--muted); font-size: 12px; }
 
 /* 떠 있는 재생 버튼 */
-.dock { position: absolute; z-index: 10; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 10px; }
-.status { background: rgba(16, 20, 26, 0.82); color: var(--text); font-size: 13px; padding: 6px 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
-.status:empty { display: none; }
-.act { height: 50px; padding: 0 22px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); font-weight: 700; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28); }
-.act.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); min-width: 120px; }
-.act.primary.stop { background: var(--red); border-color: var(--red); color: #fff; }
 
-@media (max-width: 560px) {
-  :root { --kw: 38px; }
-  .drawer { left: 8px; right: 8px; padding: 8px; }
-  .panel { flex: 1 1 100%; }
-  .kbody { padding: 32px 18px 22px; }
-  .kb, .wk { height: 108px; }
-  .bk { height: 68px; }
-  .status { position: absolute; right: 0; bottom: 60px; white-space: nowrap; }
-}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <h1 class="sr-only">초견 트레이너</h1>
 <div class="app">
-  <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
-
-  <button class="piano" id="pianoBtn" type="button" aria-expanded="false" aria-controls="drawer" aria-label="설정 열기">
-    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M3.5 14.5h19.5c3.3 0 5.5 1.7 5.5 4.5v.5H3.5z"/>
-      <path d="M8 14.5 25 6.8c1.8-.8 3 1.2 1.7 2.6L21.5 14.5"/>
-      <path d="M6 19.5v7M24 19.5v7M15 19.5v5"/>
-      <path d="M7.2 14.5v2.6M10.2 14.5v2.6" stroke-width="2.4"/>
-    </svg>
-  </button>
-
-  <div class="scrim" id="scrim" hidden></div>
-  <div class="drawer" id="drawer" hidden>
-    <section class="panel" aria-label="작곡가 스타일">
+  <div class="stage">
+    <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
+    <button class="tb" id="playBtn" type="button" aria-label="재생"></button>
+    <button class="tb" id="newBtn" type="button" aria-label="새 악보">
+      <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M26 15a10 10 0 1 0-3 7.6"/><path d="M26 6v8h-8"/></svg>
+    </button>
+    <div class="scrim" id="scrim" hidden></div>
+    <div class="drawer" id="drawer" hidden>
+    <section class="panel p-style" aria-label="작곡가 스타일">
       <h2><span class="hl">Style</span><span class="hv" id="styleTitle"></span></h2>
       <div class="lvdesc" id="styleDesc"></div>
       <div class="styles" id="styles" role="listbox" aria-label="작곡가 스타일 (좌우로 돌려서 선택)" tabindex="0"></div>
     </section>
-
-    <section class="panel" aria-label="조성 선택">
+    <section class="panel p-scale" aria-label="조성 선택">
       <h2><span class="hl">Scale</span><span class="hv" id="keyName">C-dur</span></h2>
       <div class="keybox">
         <div class="kbody" id="kbody" role="switch" aria-checked="false" aria-label="피아노 몸통: 흰색 장조, 검은색 단조 (누르면 전환)" tabindex="0">
@@ -262,24 +254,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         </div>
       </div>
     </section>
-
-    <section class="panel" aria-label="레벨">
+    <section class="panel p-level" aria-label="레벨">
       <h2><span class="hl">Level</span><span class="hv" id="lvName"></span></h2>
       <div class="lvdesc" id="lvDesc"></div>
       <div class="ldial" id="levels" role="listbox" aria-label="레벨" tabindex="0"></div>
     </section>
-
-    <section class="panel" aria-label="템포">
-      <h2><span class="hl">Tempo</span><span class="hv" id="bpmText"><svg class="qn" viewBox="0 0 14 22" width="14" height="22" aria-label="4분음표" role="img"><ellipse cx="5" cy="17" rx="4.6" ry="3.4" transform="rotate(-20 5 17)" fill="currentColor"/><line x1="9.1" y1="16" x2="9.1" y2="2" stroke="currentColor" stroke-width="1.6"/></svg> = <span id="bpmNum">60</span></span></h2>
+    <section class="panel p-tempo" aria-label="템포">
+      <h2><span class="hl">Tempo</span><span class="hv" id="bpmText"><svg class="qn" viewBox="0 0 14 22" width="14" height="22" aria-label="4분음표" role="img"><ellipse cx="5" cy="17" rx="4.6" ry="3.4" transform="rotate(-20 5 17)" fill="currentColor"/><line x1="9.1" y1="16" x2="9.1" y2="2" stroke="currentColor" stroke-width="1.6"/></svg> = <span id="bpmNum">72</span></span></h2>
       <div class="tdial" id="tdial" role="listbox" aria-label="템포" tabindex="0"></div>
       <div class="tbarw" id="tbarw" role="slider" aria-label="템포 40~208" aria-valuemin="40" aria-valuemax="208"><div class="tbar"><i id="tfill"></i><b id="tthumb"></b></div></div>
     </section>
-  </div>
-
-  <div class="dock">
-    <div class="status" id="status" aria-live="polite"></div>
-    <button class="act" id="newBtn" type="button">새 악보</button>
-    <button class="act primary" id="playBtn" type="button">▶ 재생</button>
+    </div>
   </div>
 </div>
 <script src="engine.js"></script>

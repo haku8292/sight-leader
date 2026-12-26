@@ -10,7 +10,7 @@
   const state = {
     key: { letter: 'C', accidental: 'none', mode: 'major' },
     level: 1,
-    bpm: 60,
+    bpm: 72,
     hands: { rh: true, lh: true },
     style: 'bach',
     piece: null
@@ -284,10 +284,11 @@
     const sysCount = SR.BARS / n;
     const sysH = 250;
     const top = 54, gap = 80;
-    const pad = 80; // 제목(맨 위 가운데)과 왼쪽 위 아이콘 버튼 자리
+    const narrow = cw < 560;
+    const pad = narrow ? 122 : 80; // 제목(맨 위 가운데)과 위쪽 아이콘 버튼 자리. 좁은 화면에서는 제목을 버튼 아래로 내린다
     layout = { n, W, headerW, padX, sysH, top, gap, sysCount, pad, N };
 
-    let out = `<text x="${f1(cw / 2)}" y="38" text-anchor="middle" font-size="${cw < 560 ? 17 : 21}" font-weight="600" letter-spacing=".02em" fill="var(--ink)" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${piece.title || ''}</text>`;
+    let out = `<text x="${f1(cw / 2)}" y="${narrow ? 82 : 38}" text-anchor="middle" font-size="${narrow ? 17 : 21}" font-weight="600" letter-spacing=".02em" fill="var(--ink)" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${(piece.titleParts || [{ t: piece.title || '' }]).map(x => x.p ? `<tspan class="tt" data-p="${x.p}">${x.t}</tspan>` : x.t).join('')}</text>`;
     for (let si = 0; si < sysCount; si++) {
       const y0 = pad + si * sysH;
       const tSpec = staffSpec('treble', y0 + top);
@@ -318,11 +319,11 @@
             const cy = Math.min(spec.yTop - 14, hi - 16); // 높은 음/보조선과 겹치지 않게
             out += `<text class="chord" x="${f1(xOfBeat(barX0, W, 0, N) - 6)}" y="${f1(cy)}">${piece.bars[bi].chord || ''}</text>`;
             if (bi === 0) { // 첫 마디 위: 4분음표 = 템포
-              const tx0 = xOfBeat(barX0, W, 0, N) - 6, ty = cy - 24;
-              out += `<g class="tempo" fill="currentColor" style="color:var(--ink)"><ellipse cx="${f1(tx0 + 4.5)}" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 ${f1(tx0 + 4.5)} ${f1(ty - 2.5)})"/><line x1="${f1(tx0 + 8.6)}" y1="${f1(ty - 3.6)}" x2="${f1(tx0 + 8.6)}" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="${f1(tx0 + 16)}" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g>`;
+              const tx0 = x0 + 8, ty = cy - 24; // 높은음자리표 위: 빠르기말 + 4분음표 = 수치
+              out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="17" font-weight="700" font-style="italic" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
             }
           }
-          out += drawBarHand(piece.bars[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : 1);
+          out += drawBarHand(piece.bars[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1);
         }
         out += `<rect class="hit" data-hand="${hand}" x="${x0}" y="${spec.yTop - 20}" width="44" height="80"><title>${hand === 'rh' ? '오른손' : '왼손'} 켜기/끄기</title></rect>`;
         out += '</g>';
@@ -340,7 +341,7 @@
       out += '</g>';
       out += `<text class="sys-label" x="${x0 + 2}" y="${tSpec.yTop - 16}">${si * n + 1}</text>`;
     }
-    const totalH = pad + sysCount * sysH + 90; // 아래쪽은 떠 있는 재생 버튼 자리
+    const totalH = pad + sysCount * sysH + 40;
     out += `<rect id="cursor" x="0" y="0" width="3" height="${40 + gap + 40 + 52}" rx="1.5" opacity="0.9"/>`;
     svg.setAttribute('width', cw);
     svg.setAttribute('height', totalH);
@@ -349,6 +350,8 @@
     sheet.classList.toggle('rh-off', !state.hands.rh);
     sheet.classList.toggle('lh-off', !state.hands.lh);
     setCursor(play.on ? play.gb : 0, false);
+    layoutTempo();
+    addHitAreas();
   }
 
   function setCursor(gb, scroll) {
@@ -374,7 +377,7 @@
   }
 
   // ---------- 소리 ----------
-  const audio = { ctx: null, master: null, wave: null };
+  const audio = { ctx: null, master: null, comp: null, wave: null };
 
   function ensureAudio() {
     if (!audio.ctx) {
@@ -382,9 +385,12 @@
       if (!AC) return false;
       audio.ctx = new AC();
       const comp = audio.ctx.createDynamicsCompressor();
+      audio.comp = comp;
       audio.master = audio.ctx.createGain();
       audio.master.gain.value = 0.55;
       audio.master.connect(comp);
+      audio.master.gain.setValueAtTime(0.0001, audio.ctx.currentTime);
+      audio.master.gain.linearRampToValueAtTime(0.55, audio.ctx.currentTime + 0.05);
       comp.connect(audio.ctx.destination);
       const imag = new Float32Array([0, 1, 0.55, 0.32, 0.2, 0.12, 0.07, 0.045, 0.03]);
       const real = new Float32Array(imag.length);
@@ -442,6 +448,19 @@
   }
 
   function startPlay() {
+    if (!ensureAudio()) { setStatus('이 브라우저는 소리를 지원하지 않아요'); return; }
+    // 새로 만든 오디오는 아직 멈춰 있을 수 있다: 시계가 돌기 시작한 뒤에 카운트인을 예약해야 소리가 한꺼번에 튀지 않는다
+    if (audio.ctx.state !== 'running') {
+      if (play.starting) return;
+      play.starting = true;
+      const go = () => { play.starting = false; startPlayNow(); };
+      audio.ctx.resume().then(go, go);
+      return;
+    }
+    startPlayNow();
+  }
+
+  function startPlayNow() {
     applyPending(); // 설정창이 열린 채 재생을 눌렀다면 바뀐 설정부터 반영
     if (!state.piece) return;
     if (!ensureAudio()) { setStatus('이 브라우저는 소리를 지원하지 않아요'); return; }
@@ -454,7 +473,7 @@
     play.t0 = play.startAt + play.N * play.beatSec; // 한 마디 카운트인
     play.clicks.forEach((b, i) => click(play.startAt + b * play.beatSec, i === 0));
     play.on = true;
-    play.gb = 0;
+    play.gb = 0; play.minGb = 0; play.seekBar = null;
     layout.lastSys = -1;
     setDrawer(false); // 재생 중에는 악보만 보이게 설정을 닫는다
     $('tdial').classList.add('locked'); $('tbarw').classList.add('locked');
@@ -484,7 +503,7 @@
     const now = audio.ctx.currentTime;
     const gb = (now - play.t0) / play.beatSec;
     play.gb = gb;
-    if (gb < 0) {
+    if (gb < 0 && !play.minGb) {
       const k = Math.min(play.clicks.length, play.clicks.filter(b => b * play.beatSec <= now - play.startAt + 1e-6).length);
       setStatus('카운트 ' + Math.max(1, k));
       setCursor(0, true);
@@ -493,7 +512,7 @@
       return;
     } else {
       setStatus(Math.min(SR.BARS, Math.floor(gb / play.N) + 1) + ' / ' + SR.BARS + ' 마디');
-      setCursor(gb, true);
+      setCursor(Math.max(gb, play.minGb || 0), true);
     }
     play.raf = requestAnimationFrame(frame);
   }
@@ -502,38 +521,76 @@
   function pausePlay() {
     if (!play.on || play.paused) return;
     play.paused = true;
-    audio.ctx.suspend();
+    // 먼저 소리를 0으로 줄인 뒤 시계를 멈춘다: 멈춘 오디오 장치 버퍼에 남은 소리가 나중에 "삑" 하고 새어 나오는 걸 막는다
+    const t = audio.ctx.currentTime;
+    audio.master.gain.cancelScheduledValues(t);
+    audio.master.gain.setValueAtTime(audio.master.gain.value, t);
+    audio.master.gain.linearRampToValueAtTime(0.0001, t + 0.02);
+    clearTimeout(play.susT);
+    play.susT = setTimeout(() => { if (play.paused && audio.ctx) audio.ctx.suspend(); }, 50);
     const gb = play.gb;
     setStatus(gb < 0 ? '일시정지' : '일시정지 · ' + Math.min(SR.BARS, Math.floor(gb / play.N) + 1) + ' / ' + SR.BARS + ' 마디');
-    const b = $('playBtn'); b.textContent = '▶ 이어서'; b.classList.remove('stop');
+    setPlayButton(false);
   }
   function resumePlay() {
     if (!play.on || !play.paused) return;
     play.paused = false;
-    audio.ctx.resume();
+    clearTimeout(play.susT);
+    if (play.seekBar !== null && play.seekBar !== undefined) { // 선택한 마디부터 다시 시작
+      const seekGb = play.seekBar * play.N;
+      audio.master.disconnect(); // 이미 예약된 옛 소리는 끊는다
+      audio.master = audio.ctx.createGain(); audio.master.gain.value = 0.55; audio.master.connect(audio.comp);
+      audio.ctx.resume();
+      play.t0 = audio.ctx.currentTime + 0.15 - seekGb * play.beatSec;
+      play.next = play.events.findIndex(e => e.gb >= seekGb - 1e-9);
+      if (play.next < 0) play.next = play.events.length;
+      play.minGb = seekGb; play.seekBar = null;
+      layout.lastSys = -1;
+    } else {
+      audio.ctx.resume();
+      const t = audio.ctx.currentTime;
+      audio.master.gain.cancelScheduledValues(t);
+      audio.master.gain.setValueAtTime(0.0001, t);
+      audio.master.gain.linearRampToValueAtTime(0.55, t + 0.03);
+    }
     setPlayButton(true);
   }
 
   function stopPlay(finished) {
-    play.paused = false;
-    if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
+    play.paused = false; play.seekBar = null; play.minGb = 0;
+    clearTimeout(play.susT);
+    if (audio.ctx) {
+      // 일시정지 중이면 컨텍스트를 아예 닫는다: 다시 켜는 순간 남은 소리가 새어 나오지 않게. 다음 재생 때 새로 만든다.
+      const old = audio.ctx, wasPaused = old.state === 'suspended';
+      try { audio.master.gain.value = 0; audio.master.disconnect(); } catch (e) { /* 무시 */ }
+      if (wasPaused) {
+        audio.ctx = null; audio.master = null; audio.comp = null; audio.wave = null;
+        try { old.close(); } catch (e) { /* 무시 */ }
+      } else {
+        audio.master = audio.ctx.createGain(); audio.master.gain.value = 0.55; audio.master.connect(audio.comp);
+      }
+    }
     play.on = false;
     clearInterval(play.timer);
     cancelAnimationFrame(play.raf);
     $('tdial').classList.remove('locked'); $('tbarw').classList.remove('locked');
     setPlayButton(false);
     setStatus(finished ? '끝. 새 악보로 이어서 연습해 보세요' : '준비됨 · ' + SR.BARS + '마디');
-    if (finished) setCursor(SR.BARS * play.N, false);
-    else { setCursor(0, false); $('sheet').scrollTo({ top: 0 }); }
-    // 예약된 소리는 짧아서 그대로 둔다. 새로 만들어진 소리는 없다.
+    setCursor(0, false); // 끝났을 때도 중간에 멈췄을 때도 첫 마디로 되돌린다
+    layout.lastSys = -1;
+    $('sheet').scrollTo({ top: 0, behavior: finished ? 'smooth' : 'auto' });
   }
 
+  const ICON_PLAY = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 5.5v21l17-10.5z"/></svg>';
+  const ICON_PAUSE = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="8" y="6" width="6" height="20" rx="1.5"/><rect x="18" y="6" width="6" height="20" rx="1.5"/></svg>';
+  // on=true: 재생 중(일시정지 아이콘), false: 멈춤/일시정지(재생 아이콘)
   function setPlayButton(on) {
     const b = $('playBtn');
-    b.textContent = on ? '■ 정지' : '▶ 재생';
-    b.classList.toggle('stop', on);
+    b.innerHTML = on ? ICON_PAUSE : ICON_PLAY;
+    b.setAttribute('aria-label', on ? '일시정지' : (play.paused ? '이어서 재생' : '재생'));
+    b.classList.toggle('on', on);
   }
-  function setStatus(t) { $('status').textContent = t; }
+  function setStatus(t) { /* 상태 표시는 없앴다 */ }
 
   // 작곡가별 도안: 실제 얼굴 묘사가 아니라 시대를 상징하는 머리 모양/소품만 단순하게 그린 아이콘
   const SK = '#f2c9a0', ST = '#2b2118';
@@ -566,17 +623,17 @@
   // 설정창에서 바꾼 내용은 창을 닫을 때(또는 재생을 시작할 때) 한 번에 악보에 반영한다
   let pending = false;
   function applyPending() { if (pending) { pending = false; newPiece(); } }
-  function setDrawer(open) {
-    const drawer = $('drawer'), btn = $('pianoBtn');
+  // 칩을 누르면 그 항목의 컨트롤만 열린다. 모두 닫힐 때 바뀐 설정이 악보에 반영된다.
+  function setDrawer(open, which) {
+    const drawer = $('drawer');
     const wasOpen = !drawer.hidden;
     if (open && !wasOpen) pausePlay();
     drawer.hidden = !open;
     $('scrim').hidden = !open;
-    btn.setAttribute('aria-expanded', String(open));
-    btn.setAttribute('aria-label', open ? '설정 닫기' : '설정 열기');
+    if (open) drawer.dataset.open = which; else delete drawer.dataset.open;
+    if (open) drawer.scrollTop = 0;
     if (wasOpen && !open) applyPending();
   }
-
   function buildKeyboard() {
     const kb = $('kb');
     let html = '';
@@ -594,7 +651,7 @@
     const L = k.letter;
     let s;
     if (k.accidental === 'sharp') s = L + 'is';
-    else if (k.accidental === 'flat') s = L === 'B' ? 'B♭' : L === 'D' ? 'Ds' : (L === 'E' || L === 'A') ? L + 's' : L + 'es';
+    else if (k.accidental === 'flat') s = (L === 'B' || L === 'D' || L === 'E' || L === 'A') ? L + 's' : L + 'es';
     else s = L; // B는 H가 아니라 B로 적는다
     if (k.mode === 'minor') s = s.charAt(0).toLowerCase() + s.slice(1);
     return s + (k.mode === 'major' ? '-dur' : '-moll');
@@ -647,10 +704,39 @@
     sheet.classList.toggle('rh-off', !state.hands.rh);
     sheet.classList.toggle('lh-off', !state.hands.lh);
   }
+  // 작은 글씨도 손가락으로 누를 수 있게, 제목 조각과 템포 주위에 투명한 눌림 영역을 깐다
+  function addHitAreas() {
+    const svg = $('score'); if (!svg) return;
+    svg.querySelectorAll('.thit').forEach(r => r.remove());
+    const mk = (box, p, parent, before) => {
+      const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      r.setAttribute('class', 'thit'); r.setAttribute('data-p', p); r.setAttribute('fill', 'transparent');
+      r.setAttribute('x', (box.x - 8).toFixed(1)); r.setAttribute('y', (box.y - 8).toFixed(1));
+      r.setAttribute('width', (box.width + 16).toFixed(1)); r.setAttribute('height', (box.height + 16).toFixed(1));
+      r.style.cursor = 'pointer';
+      parent.insertBefore(r, before);
+    };
+    try {
+      const title = svg.querySelector('text');
+      svg.querySelectorAll('.tt').forEach(t => mk(t.getBBox(), t.dataset.p, svg, title));
+      const tg = svg.querySelector('g.tempo');
+      if (tg) mk(tg.getBBox(), 'tempo', tg, tg.firstChild);
+    } catch (e) { /* 글자 크기를 아직 잴 수 없을 때는 글자 자체를 눌러야 한다 */ }
+  }
+  // 악보 위 빠르기말: 이름 길이에 맞춰 '♩ = N'을 바로 옆에 붙인다
+  function layoutTempo() {
+    const nm = document.getElementById('tempoName'), rest = document.getElementById('tempoRest');
+    if (!nm || !rest) return;
+    nm.textContent = TEMPI[nearestTempo(state.bpm)][0];
+    let w = 70; try { w = nm.getComputedTextLength(); } catch (e) { /* 아직 그려지지 않음 */ }
+    rest.setAttribute('transform', 'translate(' + (+nm.getAttribute('x') + w + 10).toFixed(1) + ' 0)');
+  }
   function refreshTempoUI() {
     $('bpmNum').textContent = state.bpm;
     $('tbarw').setAttribute('aria-valuenow', state.bpm);
     const tv = document.getElementById('tempoVal'); if (tv) tv.textContent = '= ' + state.bpm;
+    layoutTempo();
+    addHitAreas();
   }
 
   function newPiece() {
@@ -658,7 +744,8 @@
     if (play.on) stopPlay(false);
     state.piece = SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, state.style);
     const lvName = (state.level === 4 && !state.style) ? SR.LEVELS[2].name : SR.LEVELS[state.level - 1].name; // 작곡가 없이 Maestro면 Player 수준
-    state.piece.title = (state.style ? COMPOSER[state.style] + ' - ' : '') + lvName + ' in ' + germanName(state.key);
+    state.piece.titleParts = (state.style ? [{ t: COMPOSER[state.style], p: 'style' }, { t: ' - ' }] : []).concat([{ t: lvName, p: 'level' }, { t: ' in ' }, { t: germanName(state.key), p: 'scale' }]);
+    state.piece.title = state.piece.titleParts.map(x => x.t).join('');
     layout && (layout.lastSys = -1);
     render();
     $('sheet').scrollTo({ top: 0 });
@@ -885,7 +972,19 @@
 
     $('score').addEventListener('click', e => {
       const t = e.target.closest('.hit');
-      if (t) toggleHand(t.dataset.hand);
+      if (t) { toggleHand(t.dataset.hand); return; }
+      const pp = e.target.closest('[data-p]'); // 악보 위 제목 조각이나 템포를 누르면 그 설정이 열린다
+      if (pp) { setDrawer(true, pp.dataset.p); return; }
+      if (!(play.on && play.paused) || !layout) return; // 일시정지 중에만: 누른 마디로 빨간 바를 옮긴다
+      const r = $('score').getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const { n, W, headerW, padX, sysH, pad, N } = layout;
+      const si = Math.floor((y - pad + 30) / sysH), c = Math.floor((x - padX - headerW) / W);
+      if (si < 0 || c < 0 || c >= n) return;
+      const bar = si * n + c;
+      if (bar >= SR.BARS) return;
+      play.seekBar = bar; play.gb = bar * N;
+      setCursor(bar * N, false);
     });
 
     // ---- 템포 조그셔틀: 커버플로우와 같은 방식(무한 반복은 없음, 40~208 양 끝에서 멈춤) ----
@@ -991,12 +1090,11 @@
     if (window.ResizeObserver) new ResizeObserver(tdLayout).observe(tdial); else window.addEventListener('resize', tdLayout);
     tdLayout();
 
-    const drawer = $('drawer'), pianoBtn = $('pianoBtn');
-    pianoBtn.addEventListener('click', () => setDrawer(drawer.hidden));
+    const drawer = $('drawer');
     $('scrim').addEventListener('click', () => setDrawer(false));
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) setDrawer(false); });
 
-    $('playBtn').addEventListener('click', () => { if (play.paused) resumePlay(); else if (play.on) stopPlay(false); else startPlay(); });
+    $('playBtn').addEventListener('click', () => { if (play.paused) resumePlay(); else if (play.on) pausePlay(); else startPlay(); });
     $('newBtn').addEventListener('click', newPiece);
 
     let resizeTimer = 0;
@@ -1005,6 +1103,7 @@
     else window.addEventListener('resize', onResize);
 
     refreshKeyUI(); refreshStyleUI(); refreshLevelUI(); refreshHandsUI(); refreshTempoUI();
+    setPlayButton(false);
     newPiece();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
   }
