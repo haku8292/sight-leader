@@ -1,0 +1,1014 @@
+/* 초견 트레이너: 화면, 악보 그리기, 소리, 재생 */
+(function () {
+  'use strict';
+  const SR = window.SR;
+  const S = 10; // 오선 한 칸(px)
+  const $ = id => document.getElementById(id);
+  const LETTERS = SR.LETTERS;
+
+  // ---------- 상태 ----------
+  const state = {
+    key: { letter: 'C', accidental: 'none', mode: 'major' },
+    level: 1,
+    bpm: 60,
+    hands: { rh: true, lh: true },
+    style: 'bach',
+    piece: null
+  };
+  const STORE = 'sr-trainer-v1';
+
+  const TEMPI = [['Grave',40],['Largo',46],['Lento',52],['Larghetto',56],['Adagio',60],['Adagietto',66],['Andante',72],['Andantino',80],['Maestoso',88],['Moderato',96],['Allegretto',108],['Allegro',132],['Vivace',160],['Presto',184],['Prestissimo',208]];
+  const nearestTempo = v => TEMPI.reduce((b, t, i) => Math.abs(t[1] - v) < Math.abs(TEMPI[b][1] - v) ? i : b, 0);
+  function loadPrefs() {
+    try {
+      const d = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (!d) return;
+      if (d.key && LETTERS.includes(d.key.letter) && (d.key.mode === 'major' || d.key.mode === 'minor')) {
+        state.key = SR.normalizeKey({ letter: d.key.letter, accidental: d.key.accidental || 'none', mode: d.key.mode });
+      }
+      if (d.tier >= 1 && d.tier <= 4) state.level = d.tier | 0;
+      else if (d.level >= 1 && d.level <= 7) state.level = [1, 1, 2, 2, 3, 3, 4][(d.level | 0) - 1]; // 예전 7단계 저장값 변환
+      if (d.bpm >= 30 && d.bpm <= 208) state.bpm = TEMPI[nearestTempo(d.bpm)][1];
+      if (d.style && SR.STYLES[d.style]) state.style = d.style;
+      if (d.hands && (d.hands.rh || d.hands.lh)) state.hands = { rh: !!d.hands.rh, lh: !!d.hands.lh };
+    } catch (e) { /* 저장소를 쓸 수 없어도 동작한다 */ }
+  }
+  function savePrefs() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({ key: state.key, tier: state.level, bpm: state.bpm, hands: state.hands, style: state.style }));
+    } catch (e) { /* 무시 */ }
+  }
+
+  // ---------- 악보 도형 ----------
+  const TREBLE = 'M3.5 24.5 C3.5 9 3.5 -12 2.2 -29 C1.4 -38.5 5.8 -43.5 9.2 -38 C12.8 -32 7.5 -22 -1.5 -16 C-11.5 -9 -14 3 -7.5 8.5 C-1 13.5 9.5 11.5 10.8 3 C12 -5.5 4.2 -10.2 -1.8 -5.2 C-5.5 -1.8 -4 4.8 1 5.2';
+  const TREBLE_HOOK = 'M3.5 24.5 C3.5 31 -3.8 33 -5 27.5';
+  const BASS = 'M0 -2.5 C7 -9 17 -5.5 16 4 C15 14 6 24 -9 31';
+
+  const SHARP_POS = { treble: [38, 35, 39, 36, 33, 37, 34], bass: [24, 21, 25, 22, 19, 23, 20] };
+  const FLAT_POS = { treble: [34, 37, 33, 36, 32, 35, 31], bass: [20, 23, 19, 22, 18, 21, 17] };
+
+  const f1 = n => Math.round(n * 10) / 10;
+
+  function sharp(cx, cy) {
+    return `<g stroke="currentColor" fill="none" stroke-linecap="butt">` +
+      `<path d="M${f1(cx - 2.4)} ${f1(cy - 10)}V${f1(cy + 8)}M${f1(cx + 2.4)} ${f1(cy - 8)}V${f1(cy + 10)}" stroke-width="1"/>` +
+      `<path d="M${f1(cx - 4.6)} ${f1(cy - 1)}L${f1(cx + 4.6)} ${f1(cy - 4)}M${f1(cx - 4.6)} ${f1(cy + 5)}L${f1(cx + 4.6)} ${f1(cy + 2)}" stroke-width="2.2"/></g>`;
+  }
+  function flat(cx, cy) {
+    return `<g stroke="currentColor" fill="none" stroke-linecap="round">` +
+      `<path d="M${f1(cx - 2.6)} ${f1(cy - 10.5)}V${f1(cy + 4.2)}" stroke-width="1.2"/>` +
+      `<path d="M${f1(cx - 2.6)} ${f1(cy + 4.2)}C${f1(cx + 5.5)} ${f1(cy - 0.5)} ${f1(cx + 5.5)} ${f1(cy - 6.8)} ${f1(cx - 2.6)} ${f1(cy - 3.2)}" stroke-width="1.5"/></g>`;
+  }
+  function natural(cx, cy) {
+    return `<g stroke="currentColor" fill="none">` +
+      `<path d="M${f1(cx - 2.4)} ${f1(cy - 10)}V${f1(cy + 3.6)}M${f1(cx + 2.4)} ${f1(cy - 3.6)}V${f1(cy + 10)}" stroke-width="1"/>` +
+      `<path d="M${f1(cx - 2.4)} ${f1(cy - 2.2)}L${f1(cx + 2.4)} ${f1(cy - 3.6)}M${f1(cx - 2.4)} ${f1(cy + 3.6)}L${f1(cx + 2.4)} ${f1(cy + 2.2)}" stroke-width="1.9"/></g>`;
+  }
+  function accGlyph(alter, cx, cy) {
+    if (alter === 1) return sharp(cx, cy);
+    if (alter === -1) return flat(cx, cy);
+    return natural(cx, cy);
+  }
+  function noteHead(x, y, hollow) {
+    const common = `cx="${f1(x)}" cy="${f1(y)}" rx="6" ry="4.3" transform="rotate(-20 ${f1(x)} ${f1(y)})"`;
+    return hollow
+      ? `<ellipse ${common} fill="none" stroke="currentColor" stroke-width="1.6"/>`
+      : `<ellipse ${common} fill="currentColor"/>`;
+  }
+  const line = (x1, y1, x2, y2, w) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="currentColor" stroke-width="${w}"/>`;
+
+  // ---------- 악보 그리기 ----------
+  let layout = null;
+
+  function staffSpec(clef, yTop) {
+    const b = clef === 'treble' ? 30 : 18;
+    const mid = clef === 'treble' ? 34 : 22;
+    return { clef, yTop, b, mid, yOf: p => (yTop + 40) - (p - b) * S / 2 };
+  }
+
+  // 박 위치 → x (마디 시작 x 기준). 재생 막대도 같은 식을 쓴다.
+  const xOfBeat = (barX0, W, beat, N) => barX0 + 30 + beat * ((W - 54) / (N || 3));
+
+  function restGlyph(it, spec) {
+    const { yTop } = spec;
+    const x = it.x, yc = yTop + 2 * S, d = it.ev.dur;
+    const dot = (d === 1.5 || d === 0.75) ? `<circle cx="${f1(x + 9)}" cy="${f1(yc - 2)}" r="1.6" fill="currentColor"/>` : '';
+    if (d === 3 || d === 4) return `<rect x="${f1(x - 7)}" y="${f1(yTop + S)}" width="14" height="5" fill="currentColor"/>`;
+    if (d === 2) return `<rect x="${f1(x - 7)}" y="${f1(yc - 5)}" width="14" height="5" fill="currentColor"/>`;
+    if (d === 1 || d === 1.5) {
+      return `<g transform="translate(${f1(x)} ${f1(yc)})"><path d="M-2.5 -10 L3 -3.5 L-2.5 1.5 L2.5 7 C-2.5 5 -5 9 -2 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></g>` + dot;
+    }
+    const dots = d === 0.25 ? 2 : 1;
+    let o = `<g transform="translate(${f1(x)} ${f1(yc)})" fill="currentColor" stroke="currentColor">`;
+    for (let k = 0; k < dots; k++) o += `<circle cx="${-3 - k * 2}" cy="${-4 + k * 6}" r="2.1" stroke="none"/>`;
+    o += `<path d="M4 -6 L${-2 - (dots - 1) * 2} ${12 + (dots - 1) * 2}" stroke-width="1.8" fill="none"/>`;
+    o += `<path d="M-3 -2 Q2 -2 4 -6" stroke-width="1.6" fill="none"/></g>`;
+    return o + dot;
+  }
+
+  const flagPath = (sx, tip, up, n) => {
+    let o = '';
+    for (let k = 0; k < n; k++) {
+      const dy = k * 6.5;
+      o += `<path transform="translate(${f1(sx)} ${f1(tip)}) scale(1 ${up ? 1 : -1}) translate(0 ${dy})" d="M0 0 C1 7 10 9 9 19 C9 13 3 10 0 8 Z" fill="currentColor"/>`;
+    }
+    return o;
+  };
+
+  // 한 손의 한 마디를 그린다. 쉼표, 점음표, 16분음표 보, 꼬리, 2도 화음을 지원한다.
+  function drawBarHand(events, spec, barX0, W, sigAlters, N, gl) {
+    const { b, mid, yOf } = spec;
+    const accState = {};
+    const stateOf = (li, oct) => { const k = li + ':' + oct; return k in accState ? accState[k] : sigAlters[li]; };
+    let out = '';
+
+    const info = events.map(ev => {
+      const x = xOfBeat(barX0, W, ev.beat, N);
+      if (ev.rest || !ev.notes.length) return { ev, x, rest: true };
+      const notes = ev.notes.map(n => ({ n, pos: n.oct * 7 + n.li })).sort((a, c) => c.pos - a.pos);
+      const accs = [];
+      notes.forEach(o => {
+        if (stateOf(o.n.li, o.n.oct) !== o.n.alter) {
+          accs.push(o);
+          accState[o.n.li + ':' + o.n.oct] = o.n.alter;
+        }
+      });
+      const avg = notes.reduce((s, o) => s + o.pos, 0) / notes.length;
+      return { ev, x, notes, accs, avg };
+    });
+
+    // 보 묶음: 같은 박 안에서 이어지는 8분/16분음표
+    const groups = [];
+    for (let i = 0; i < info.length; i++) {
+      const it = info[i];
+      if (it.rest) continue;
+      const g = [it];
+      while (it && g[g.length - 1].ev.dur < 1) {
+        const last = g[g.length - 1], nx = info[info.indexOf(last) + 1];
+        if (nx && !nx.rest && nx.ev.dur < 1 && Math.abs(nx.ev.beat - (last.ev.beat + last.ev.dur)) < 1e-9 && Math.floor((nx.ev.beat + 1e-9) / gl) === Math.floor((last.ev.beat + 1e-9) / gl)) g.push(nx); else break;
+      }
+      if (g.length > 1) { i = info.indexOf(g[g.length - 1]); }
+      groups.push(g);
+    }
+    groups.forEach(g => { const up = g.reduce((s, it) => s + it.avg, 0) / g.length < mid; g.forEach(it => { it.up = up; }); });
+
+    // 2도 화음의 음표 머리 옮기기
+    info.forEach(it => {
+      if (it.rest) return;
+      const asc = it.notes.slice().reverse(); // 낮은 음부터
+      it.shift = new Map();
+      if (it.up) {
+        for (let k = 1; k < asc.length; k++) if (asc[k].pos - asc[k - 1].pos === 1 && !it.shift.get(asc[k - 1])) it.shift.set(asc[k], 11);
+      } else {
+        for (let k = asc.length - 2; k >= 0; k--) if (asc[k + 1].pos - asc[k].pos === 1 && !it.shift.get(asc[k + 1])) it.shift.set(asc[k], -11);
+      }
+      it.leftExtra = [...it.shift.values()].some(v => v < 0) ? 11 : 0;
+      it.rightExtra = [...it.shift.values()].some(v => v > 0) ? 11 : 0;
+      it.ys = it.notes.map(o => yOf(o.pos));
+    });
+
+    // 임시표 (위에서 아래로, 겹치면 왼쪽 열로)
+    info.forEach(it => {
+      if (it.rest) return;
+      const lastPos = [];
+      it.accs.forEach(o => {
+        let col = 0;
+        while (lastPos[col] !== undefined && Math.abs(lastPos[col] - o.pos) < 6) col++;
+        lastPos[col] = o.pos;
+        out += accGlyph(o.n.alter, it.x - 12 - it.leftExtra - col * 10.5, yOf(o.pos));
+      });
+    });
+
+    // 보조선
+    info.forEach(it => {
+      if (it.rest) return;
+      const set = new Set();
+      it.notes.forEach(o => {
+        if (o.pos <= b - 2) {
+          const lowest = o.pos % 2 === 0 ? o.pos : o.pos + 1;
+          for (let p = b - 2; p >= lowest; p -= 2) set.add(p);
+        }
+        if (o.pos >= b + 10) {
+          const highest = o.pos % 2 === 0 ? o.pos : o.pos - 1;
+          for (let p = b + 10; p <= highest; p += 2) set.add(p);
+        }
+      });
+      set.forEach(p => { out += line(it.x - 9 - it.leftExtra, yOf(p), it.x + 9 + it.rightExtra, yOf(p), 1.2); });
+    });
+
+    // 음표 머리, 점, 쉼표
+    info.forEach(it => {
+      if (it.rest) { out += restGlyph(it, spec); return; }
+      const hollow = it.ev.dur >= 2;
+      const dotted = [3, 1.5, 0.75].includes(it.ev.dur);
+      it.notes.forEach(o => {
+        const y = yOf(o.pos);
+        const nx = it.x + (it.shift.get(o) || 0);
+        out += noteHead(nx, y, hollow);
+        if (dotted) {
+          const dy = ((o.pos - b) % 2 === 0) ? -S / 2 : 0;
+          out += `<circle cx="${f1(it.x + 11 + it.rightExtra)}" cy="${f1(y + dy)}" r="1.6" fill="currentColor"/>`;
+        }
+      });
+    });
+
+    // 기둥, 보, 꼬리
+    groups.forEach(g => {
+      const up = g[0].up;
+      const sx = it => (up ? it.x + 5.3 : it.x - 5.3);
+      const tops = g.map(it => Math.min(...it.ys)), bots = g.map(it => Math.max(...it.ys));
+      let tip = up ? Math.min(...tops) - 3.5 * S : Math.max(...bots) + 3.5 * S;
+      tip = up ? Math.min(tip, yOf(mid)) : Math.max(tip, yOf(mid));
+      if (g[0].ev.dur >= 4) return; // 온음표는 기둥이 없다
+      g.forEach((it, k) => { out += line(sx(it), up ? bots[k] : tops[k], sx(it), tip, 1.3); });
+      if (g.length === 1) {
+        const d = g[0].ev.dur;
+        const nFlag = d === 0.25 ? 2 : d < 1 ? 1 : 0;
+        if (nFlag) out += flagPath(sx(g[0]), tip, up, nFlag);
+        return;
+      }
+      const off = up ? 2.1 : -2.1;
+      out += `<line x1="${f1(sx(g[0]) - 0.65)}" y1="${f1(tip + off)}" x2="${f1(sx(g[g.length - 1]) + 0.65)}" y2="${f1(tip + off)}" stroke="currentColor" stroke-width="4.2"/>`;
+      const y2 = tip + off + (up ? 6.4 : -6.4);
+      const two = g.map(it => it.ev.dur <= 0.25);
+      const done = new Array(g.length).fill(false);
+      for (let k = 0; k < g.length - 1; k++) {
+        if (two[k] && two[k + 1]) {
+          out += `<line x1="${f1(sx(g[k]) - 0.65)}" y1="${f1(y2)}" x2="${f1(sx(g[k + 1]) + 0.65)}" y2="${f1(y2)}" stroke="currentColor" stroke-width="3.6"/>`;
+          done[k] = done[k + 1] = true;
+        }
+      }
+      for (let k = 0; k < g.length; k++) {
+        if (two[k] && !done[k]) {
+          const dir = k < g.length - 1 ? 1 : -1;
+          out += `<line x1="${f1(sx(g[k]))}" y1="${f1(y2)}" x2="${f1(sx(g[k]) + dir * 8)}" y2="${f1(y2)}" stroke="currentColor" stroke-width="3.6"/>`;
+        }
+      }
+    });
+    return out;
+  }
+
+  function keySigSvg(sig, spec, x0) {
+    let out = '';
+    const pos = (sig.type === 'sharp' ? SHARP_POS : FLAT_POS)[spec.clef];
+    for (let i = 0; i < sig.count; i++) {
+      const cx = x0 + i * 10 + 5;
+      out += sig.type === 'sharp' ? sharp(cx, spec.yOf(pos[i])) : flat(cx, spec.yOf(pos[i]));
+    }
+    return out;
+  }
+
+  function staffLines(x1, x2, yTop) {
+    let o = '';
+    for (let i = 0; i < 5; i++) o += line(x1, yTop + i * S, x2, yTop + i * S, 1);
+    return o;
+  }
+
+  function render() {
+    const piece = state.piece;
+    const sheet = $('sheet');
+    const svg = $('score');
+    if (!piece) return;
+    const sig = piece.sig;
+    const cw = Math.max(300, sheet.clientWidth);
+    const padX = 14;
+    const sigW = sig.count ? sig.count * 10 + 8 : 0;
+    const headerW = 44 + sigW + 28;
+    const avail = cw - padX * 2 - headerW;
+    const N = piece.beats || 3;
+    const dense = piece.level === 7; // 레벨 7은 16분음표가 있어 마디를 더 넓게
+    let n = 4;
+    if (avail / 4 < (dense ? (N === 4 ? 285 : 230) : 165)) n = 2;
+    if (avail / 2 < (dense ? (N === 4 ? 250 : 200) : 130)) n = 1;
+    const W = avail / n;
+    const sysCount = SR.BARS / n;
+    const sysH = 250;
+    const top = 54, gap = 80;
+    const pad = 80; // 제목(맨 위 가운데)과 왼쪽 위 아이콘 버튼 자리
+    layout = { n, W, headerW, padX, sysH, top, gap, sysCount, pad, N };
+
+    let out = `<text x="${f1(cw / 2)}" y="38" text-anchor="middle" font-size="${cw < 560 ? 17 : 21}" font-weight="600" letter-spacing=".02em" fill="var(--ink)" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${piece.title || ''}</text>`;
+    for (let si = 0; si < sysCount; si++) {
+      const y0 = pad + si * sysH;
+      const tSpec = staffSpec('treble', y0 + top);
+      const bSpec = staffSpec('bass', y0 + top + 40 + gap);
+      const xEnd = padX + headerW + n * W;
+      const x0 = padX;
+
+      [['rh', tSpec], ['lh', bSpec]].forEach(([hand, spec]) => {
+        out += `<g class="hnd ${hand}">`;
+        out += staffLines(x0, xEnd, spec.yTop);
+        if (spec.clef === 'treble') {
+          out += `<g transform="translate(${x0 + 22} ${spec.yTop + 3 * S})" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="${TREBLE}"/><path d="${TREBLE_HOOK}"/><circle cx="-5.4" cy="27.8" r="2.2" fill="currentColor" stroke="none"/></g>`;
+        } else {
+          out += `<g transform="translate(${x0 + 14} ${spec.yTop + S})" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="0" cy="-0.5" r="3.2" fill="currentColor" stroke="none"/><path d="${BASS}"/><circle cx="22" cy="-5" r="1.9" fill="currentColor" stroke="none"/><circle cx="22" cy="5" r="1.9" fill="currentColor" stroke="none"/></g>`;
+        }
+        out += keySigSvg(sig, spec, x0 + 44);
+        if (si === 0) {
+          const tx = x0 + 44 + sigW + 14;
+          out += `<text x="${tx}" y="${spec.yTop + 17}" font-size="22" font-weight="700" text-anchor="middle" fill="currentColor" font-family="IBM Plex Sans KR, sans-serif">${piece.tsTop || N}</text>`;
+          out += `<text x="${tx}" y="${spec.yTop + 37}" font-size="22" font-weight="700" text-anchor="middle" fill="currentColor" font-family="IBM Plex Sans KR, sans-serif">${piece.tsBot || 4}</text>`;
+        }
+        for (let c = 0; c < n; c++) {
+          const bi = si * n + c;
+          const barX0 = x0 + headerW + c * W;
+          if (hand === 'rh') {
+            let hi = Infinity;
+            piece.bars[bi].rh.forEach(ev => ev.notes.forEach(nt => { hi = Math.min(hi, spec.yOf(nt.oct * 7 + nt.li)); }));
+            const cy = Math.min(spec.yTop - 14, hi - 16); // 높은 음/보조선과 겹치지 않게
+            out += `<text class="chord" x="${f1(xOfBeat(barX0, W, 0, N) - 6)}" y="${f1(cy)}">${piece.bars[bi].chord || ''}</text>`;
+            if (bi === 0) { // 첫 마디 위: 4분음표 = 템포
+              const tx0 = xOfBeat(barX0, W, 0, N) - 6, ty = cy - 24;
+              out += `<g class="tempo" fill="currentColor" style="color:var(--ink)"><ellipse cx="${f1(tx0 + 4.5)}" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 ${f1(tx0 + 4.5)} ${f1(ty - 2.5)})"/><line x1="${f1(tx0 + 8.6)}" y1="${f1(ty - 3.6)}" x2="${f1(tx0 + 8.6)}" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="${f1(tx0 + 16)}" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g>`;
+            }
+          }
+          out += drawBarHand(piece.bars[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : 1);
+        }
+        out += `<rect class="hit" data-hand="${hand}" x="${x0}" y="${spec.yTop - 20}" width="44" height="80"><title>${hand === 'rh' ? '오른손' : '왼손'} 켜기/끄기</title></rect>`;
+        out += '</g>';
+      });
+
+      // 세로선(시작선과 마디선), 마디 번호
+      out += `<g class="bars" style="color:var(--ink)">`;
+      out += line(x0, tSpec.yTop, x0, bSpec.yTop + 40, 1.6);
+      for (let c = 0; c < n; c++) {
+        const bx = x0 + headerW + (c + 1) * W;
+        const last = si === sysCount - 1 && c === n - 1;
+        out += line(bx, tSpec.yTop, bx, bSpec.yTop + 40, 1.2);
+        if (last) out += line(bx + 4.5, tSpec.yTop, bx + 4.5, bSpec.yTop + 40, 4);
+      }
+      out += '</g>';
+      out += `<text class="sys-label" x="${x0 + 2}" y="${tSpec.yTop - 16}">${si * n + 1}</text>`;
+    }
+    const totalH = pad + sysCount * sysH + 90; // 아래쪽은 떠 있는 재생 버튼 자리
+    out += `<rect id="cursor" x="0" y="0" width="3" height="${40 + gap + 40 + 52}" rx="1.5" opacity="0.9"/>`;
+    svg.setAttribute('width', cw);
+    svg.setAttribute('height', totalH);
+    svg.setAttribute('viewBox', `0 0 ${cw} ${totalH}`);
+    svg.innerHTML = out;
+    sheet.classList.toggle('rh-off', !state.hands.rh);
+    sheet.classList.toggle('lh-off', !state.hands.lh);
+    setCursor(play.on ? play.gb : 0, false);
+  }
+
+  function setCursor(gb, scroll) {
+    if (!layout) return;
+    const cur = $('cursor');
+    if (!cur) return;
+    const { n, W, headerW, padX, sysH, top, pad, N } = layout;
+    const g = Math.max(0, Math.min(SR.BARS * N, gb));
+    let bar = Math.floor(g / N);
+    let within = g - bar * N;
+    if (bar >= SR.BARS) { bar = SR.BARS - 1; within = N; }
+    const si = Math.floor(bar / n), c = bar % n;
+    const x = xOfBeat(padX + headerW + c * W, W, within, N);
+    const y = pad + si * sysH + top - 26;
+    cur.setAttribute('x', f1(x - 1.5));
+    cur.setAttribute('y', y);
+    if (scroll && si !== layout.lastSys) {
+      layout.lastSys = si;
+      const sheet = $('sheet');
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      sheet.scrollTo({ top: Math.max(0, pad + si * sysH - 70), behavior: reduce ? 'auto' : 'smooth' });
+    }
+  }
+
+  // ---------- 소리 ----------
+  const audio = { ctx: null, master: null, wave: null };
+
+  function ensureAudio() {
+    if (!audio.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      audio.ctx = new AC();
+      const comp = audio.ctx.createDynamicsCompressor();
+      audio.master = audio.ctx.createGain();
+      audio.master.gain.value = 0.55;
+      audio.master.connect(comp);
+      comp.connect(audio.ctx.destination);
+      const imag = new Float32Array([0, 1, 0.55, 0.32, 0.2, 0.12, 0.07, 0.045, 0.03]);
+      const real = new Float32Array(imag.length);
+      audio.wave = audio.ctx.createPeriodicWave(real, imag);
+    }
+    if (audio.ctx.state === 'suspended') audio.ctx.resume();
+    return true;
+  }
+
+  function playNote(midi, when, durSec, vel) {
+    const ctx = audio.ctx;
+    const f = 440 * Math.pow(2, (midi - 69) / 12);
+    const osc = ctx.createOscillator();
+    osc.setPeriodicWave(audio.wave);
+    osc.frequency.value = f;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = Math.min(9000, f * 7);
+    const g = ctx.createGain();
+    const tau = 0.5 + (100 - midi) / 40;
+    const atOff = Math.max(0.0004, vel * Math.exp(-durSec / tau));
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(vel, when + 0.006);
+    g.gain.exponentialRampToValueAtTime(atOff, when + durSec);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + durSec + 0.14);
+    osc.connect(lp); lp.connect(g); g.connect(audio.master);
+    osc.start(when);
+    osc.stop(when + durSec + 0.2);
+  }
+
+  function click(when, accent) {
+    const ctx = audio.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = accent ? 1500 : 1000;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(accent ? 0.5 : 0.32, when + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.07);
+    osc.connect(g); g.connect(audio.master);
+    osc.start(when); osc.stop(when + 0.09);
+  }
+
+  // ---------- 재생 ----------
+  const play = { on: false, t0: 0, beatSec: 1, events: [], next: 0, timer: 0, raf: 0, gb: 0, startAt: 0 };
+
+  function buildTimeline(piece) {
+    const evs = [];
+    piece.bars.forEach((bar, bi) => {
+      ['rh', 'lh'].forEach(hand => {
+        bar[hand].forEach(e => evs.push({ gb: bi * (piece.beats || 3) + e.beat, hand, dur: e.dur, midis: e.notes.map(n => n.midi) }));
+      });
+    });
+    return evs.sort((a, b) => a.gb - b.gb);
+  }
+
+  function startPlay() {
+    applyPending(); // 설정창이 열린 채 재생을 눌렀다면 바뀐 설정부터 반영
+    if (!state.piece) return;
+    if (!ensureAudio()) { setStatus('이 브라우저는 소리를 지원하지 않아요'); return; }
+    play.beatSec = 60 / state.bpm;
+    play.events = buildTimeline(state.piece);
+    play.next = 0;
+    play.startAt = audio.ctx.currentTime + 0.15;
+    play.N = state.piece.beats || 3;
+    play.clicks = state.piece.clicks || Array.from({ length: play.N }, (_, i) => i);
+    play.t0 = play.startAt + play.N * play.beatSec; // 한 마디 카운트인
+    play.clicks.forEach((b, i) => click(play.startAt + b * play.beatSec, i === 0));
+    play.on = true;
+    play.gb = 0;
+    layout.lastSys = -1;
+    setDrawer(false); // 재생 중에는 악보만 보이게 설정을 닫는다
+    $('tdial').classList.add('locked'); $('tbarw').classList.add('locked');
+    setPlayButton(true);
+    play.timer = setInterval(tick, 25);
+    play.raf = requestAnimationFrame(frame);
+  }
+
+  function tick() {
+    const ctx = audio.ctx;
+    const horizon = ctx.currentTime + 0.18;
+    while (play.next < play.events.length) {
+      const e = play.events[play.next];
+      const when = play.t0 + e.gb * play.beatSec;
+      if (when > horizon) break;
+      play.next++;
+      if (!state.hands[e.hand]) continue;
+      const vel = e.midis.length > 1 ? 0.2 : 0.26;
+      const dur = Math.max(0.12, e.dur * play.beatSec * 0.97);
+      e.midis.forEach(m => playNote(m, Math.max(when, ctx.currentTime), dur, vel));
+    }
+  }
+
+  function frame() {
+    if (!play.on) return;
+    if (play.paused) { play.raf = requestAnimationFrame(frame); return; }
+    const now = audio.ctx.currentTime;
+    const gb = (now - play.t0) / play.beatSec;
+    play.gb = gb;
+    if (gb < 0) {
+      const k = Math.min(play.clicks.length, play.clicks.filter(b => b * play.beatSec <= now - play.startAt + 1e-6).length);
+      setStatus('카운트 ' + Math.max(1, k));
+      setCursor(0, true);
+    } else if (gb >= SR.BARS * play.N + 0.25) {
+      stopPlay(true);
+      return;
+    } else {
+      setStatus(Math.min(SR.BARS, Math.floor(gb / play.N) + 1) + ' / ' + SR.BARS + ' 마디');
+      setCursor(gb, true);
+    }
+    play.raf = requestAnimationFrame(frame);
+  }
+
+  // 재생 중 설정창을 열면 일시정지: 오디오 시계를 멈춰서 예약된 소리와 커서가 그 자리에서 함께 멈춘다
+  function pausePlay() {
+    if (!play.on || play.paused) return;
+    play.paused = true;
+    audio.ctx.suspend();
+    const gb = play.gb;
+    setStatus(gb < 0 ? '일시정지' : '일시정지 · ' + Math.min(SR.BARS, Math.floor(gb / play.N) + 1) + ' / ' + SR.BARS + ' 마디');
+    const b = $('playBtn'); b.textContent = '▶ 이어서'; b.classList.remove('stop');
+  }
+  function resumePlay() {
+    if (!play.on || !play.paused) return;
+    play.paused = false;
+    audio.ctx.resume();
+    setPlayButton(true);
+  }
+
+  function stopPlay(finished) {
+    play.paused = false;
+    if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
+    play.on = false;
+    clearInterval(play.timer);
+    cancelAnimationFrame(play.raf);
+    $('tdial').classList.remove('locked'); $('tbarw').classList.remove('locked');
+    setPlayButton(false);
+    setStatus(finished ? '끝. 새 악보로 이어서 연습해 보세요' : '준비됨 · ' + SR.BARS + '마디');
+    if (finished) setCursor(SR.BARS * play.N, false);
+    else { setCursor(0, false); $('sheet').scrollTo({ top: 0 }); }
+    // 예약된 소리는 짧아서 그대로 둔다. 새로 만들어진 소리는 없다.
+  }
+
+  function setPlayButton(on) {
+    const b = $('playBtn');
+    b.textContent = on ? '■ 정지' : '▶ 재생';
+    b.classList.toggle('stop', on);
+  }
+  function setStatus(t) { $('status').textContent = t; }
+
+  // 작곡가별 도안: 실제 얼굴 묘사가 아니라 시대를 상징하는 머리 모양/소품만 단순하게 그린 아이콘
+  const SK = '#f2c9a0', ST = '#2b2118';
+  const face = (hair, extra) => `<svg viewBox="0 0 40 40" aria-hidden="true">${hair[0] || ''}<ellipse cx="20" cy="22" rx="9" ry="11" fill="${SK}" stroke="${ST}" stroke-width="1.2"/>${hair[1] || ''}<circle cx="16.3" cy="21.5" r="1.1" fill="${ST}"/><circle cx="23.7" cy="21.5" r="1.1" fill="${ST}"/>${extra || ''}</svg>`;
+  const mouth = '<path d="M17 27.5q3 2 6 0" fill="none" stroke="#7a3b2e" stroke-width="1.2" stroke-linecap="round"/>';
+  const FACES = {
+    bach: face([
+      '<circle cx="9.5" cy="21" r="4.2" fill="#e9e6df" stroke="#9a968c"/><circle cx="30.5" cy="21" r="4.2" fill="#e9e6df" stroke="#9a968c"/><circle cx="9.5" cy="28" r="3.4" fill="#e9e6df" stroke="#9a968c"/><circle cx="30.5" cy="28" r="3.4" fill="#e9e6df" stroke="#9a968c"/>',
+      '<path d="M10.5 18C10 6 30 6 29.5 18C26 12 14 12 10.5 18Z" fill="#e9e6df" stroke="#9a968c" stroke-width="1.2"/>'], mouth),
+    mozart: face([
+      '<circle cx="9.5" cy="19" r="3.8" fill="#f4f2ec" stroke="#9a968c"/><circle cx="30.5" cy="19" r="3.8" fill="#f4f2ec" stroke="#9a968c"/><path d="M26 10Q36 14 33 32" fill="none" stroke="#9a968c" stroke-width="5" stroke-linecap="round"/><path d="M26 10Q36 14 33 32" fill="none" stroke="#f4f2ec" stroke-width="3.5" stroke-linecap="round"/>',
+      '<path d="M10.5 18C10 5 30 5 29.5 18C26 11.5 14 11.5 10.5 18Z" fill="#f4f2ec" stroke="#9a968c" stroke-width="1.2"/><path d="M31 31l4-2.5-.5 5z M31 31l-3.5-2.5.5 5z" fill="#1d1d24"/>'], mouth),
+    beethoven: face([
+      '<path d="M7 24C2 14 8 6 14 8C15 2 25 2 26 8C33 6 38 14 33 24C31 14 28 12 20 12C12 12 9 14 7 24Z" fill="#6d6a68" stroke="#3b3937" stroke-width="1.2" stroke-linejoin="round"/>',
+      '<path d="M13 17l5 2M27 17l-5 2" stroke="#3b3937" stroke-width="1.6" stroke-linecap="round"/>'], '<path d="M17 28.5q3-2 6 0" fill="none" stroke="#7a3b2e" stroke-width="1.3" stroke-linecap="round"/>'),
+    schubert: face([
+      '<path d="M8 26C3 16 7 7 14 8C16 3 24 3 26 8C33 7 37 16 32 26C31 17 28 13 20 13C12 13 9 17 8 26Z" fill="#4a3426" stroke="#2a1d14" stroke-width="1.2" stroke-linejoin="round"/><circle cx="9" cy="14" r="3" fill="#4a3426"/><circle cx="31" cy="14" r="3" fill="#4a3426"/><circle cx="14" cy="8.5" r="3" fill="#4a3426"/><circle cx="26" cy="8.5" r="3" fill="#4a3426"/>',
+      '<path d="M11 18Q20 11 29 18" fill="#4a3426" stroke="#2a1d14" stroke-width="1"/>'],
+      '<circle cx="16.3" cy="21.5" r="3.3" fill="rgba(255,255,255,.3)" stroke="#6b5a3a" stroke-width="1"/><circle cx="23.7" cy="21.5" r="3.3" fill="rgba(255,255,255,.3)" stroke="#6b5a3a" stroke-width="1"/><path d="M19.6 21.5h.8" stroke="#6b5a3a"/>' + mouth),
+    chopin: face([
+      '<path d="M8.5 30C4 20 7 8 20 7C33 8 36 20 31.5 30C31 22 30 16 26 14C19 18 13 15 12 14C10 16 9 22 8.5 30Z" fill="#6b4a32" stroke="#3b2a1c" stroke-width="1.2" stroke-linejoin="round"/>',
+      '<path d="M11.5 17Q20 9 28.5 17" fill="#6b4a32" stroke="#3b2a1c" stroke-width="1"/>'], mouth),
+    evans: face([
+      '',
+      '<path d="M11 17C11 8 29 8 29 17C26 13.5 14 13.5 11 17Z" fill="#3a2e28" stroke="#1d1613" stroke-width="1.2"/>'],
+      '<circle cx="16.3" cy="21.5" r="3.3" fill="rgba(255,255,255,.35)" stroke="#1d1613" stroke-width="1.2"/><circle cx="23.7" cy="21.5" r="3.3" fill="rgba(255,255,255,.35)" stroke="#1d1613" stroke-width="1.2"/><path d="M19.6 21.5h.8" stroke="#1d1613" stroke-width="1.2"/>' + mouth)
+  };
+
+  // ---------- 컨트롤 ----------
+  // 설정창에서 바꾼 내용은 창을 닫을 때(또는 재생을 시작할 때) 한 번에 악보에 반영한다
+  let pending = false;
+  function applyPending() { if (pending) { pending = false; newPiece(); } }
+  function setDrawer(open) {
+    const drawer = $('drawer'), btn = $('pianoBtn');
+    const wasOpen = !drawer.hidden;
+    if (open && !wasOpen) pausePlay();
+    drawer.hidden = !open;
+    $('scrim').hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? '설정 닫기' : '설정 열기');
+    if (wasOpen && !open) applyPending();
+  }
+
+  function buildKeyboard() {
+    const kb = $('kb');
+    let html = '';
+    LETTERS.forEach((l, i) => {
+      html += `<button type="button" class="wk" data-letter="${l}" style="left:calc(var(--kw) * ${i})" aria-label="${l}">${l}</button>`;
+    });
+    [0, 1, 3, 4, 5].forEach(j => {
+      html += `<button type="button" class="bk" data-j="${j}" style="left:calc(var(--kw) * ${j + 1} - var(--kw) * 0.33)" aria-disabled="true"></button>`;
+    });
+    kb.innerHTML = html;
+  }
+
+  const COMPOSER = { bach: 'J.S.Bach', mozart: 'W.A.Mozart', beethoven: 'L.V.Beethoven', schubert: 'F.Schubert', chopin: 'F.Chopin', evans: 'Bill Evans' };
+  function germanName(k) {
+    const L = k.letter;
+    let s;
+    if (k.accidental === 'sharp') s = L + 'is';
+    else if (k.accidental === 'flat') s = L === 'B' ? 'B♭' : L === 'D' ? 'Ds' : (L === 'E' || L === 'A') ? L + 's' : L + 'es';
+    else s = L; // B는 H가 아니라 B로 적는다
+    if (k.mode === 'minor') s = s.charAt(0).toLowerCase() + s.slice(1);
+    return s + (k.mode === 'major' ? '-dur' : '-moll');
+  }
+
+  function refreshStyleUI() {
+    $('styleTitle').textContent = state.style ? COMPOSER[state.style] : '—';
+    const SD = {
+      bach: '대위법·푸가(주제 제시와 응답, 반진행, 스트레토) / 독립된 왼손 선율 / 5도권 순환 진행',
+      mozart: '알베르티 베이스 등 반주 8종 / 음계 질주·트릴·턴 / I–IV–I–V 중심 진행, 장조 속 단조 그늘과 반음계 하행',
+      beethoven: '짧은 모티프를 시퀀스로 발전 / 옥타브·북소리·트레몰로 반주, 총휴지 / I–V 대비가 강한 진행',
+      schubert: '노래 같은 선율 / 장·단조 차용화음(IV → iv) / 흐르는 분산화음·반복 화음·기타 반주',
+      chopin: '녹턴·왈츠·에튀드 질감, 넓은 아르페지오 / 풍부한 리듬 셀과 장식 / vi·iii로 흐르는 서정적 진행',
+      evans: 'ii–V–I 재즈 진행 / 9·11·13 텐션과 얼터드 화음 / 근음 없는 왼손 보이싱'
+    };
+    $('styleDesc').textContent = state.style ? SD[state.style] : '';
+  }
+
+  function accSym(a) { return a === 'sharp' ? '♯' : a === 'flat' ? '♭' : ''; }
+
+  function refreshKeyUI() {
+    const k = state.key;
+    const info = SR.BLACK_KEYS[k.mode];
+    document.querySelectorAll('.wk').forEach(el => {
+      const same = el.dataset.letter === k.letter;
+      el.classList.toggle('sel', same && k.accidental === 'none');
+      el.setAttribute('aria-pressed', String(same && k.accidental === 'none'));
+    });
+    document.querySelectorAll('.bk').forEach(el => {
+      const j = +el.dataset.j;
+      const [l, acc] = info[j];
+      const enabled = !!SR.VALID_ACC[k.mode][l] && SR.VALID_ACC[k.mode][l].includes(acc);
+      el.setAttribute('aria-disabled', String(!enabled));
+      el.classList.toggle('on', enabled);
+      el.classList.toggle('sel', enabled && k.letter === l && k.accidental === acc);
+      el.textContent = enabled ? l + accSym(acc) : '';
+      el.setAttribute('aria-label', enabled ? l + accSym(acc) + (k.mode === 'major' ? ' 장조' : ' 단조') : '선택할 수 없음');
+    });
+    $('kbody').setAttribute('aria-checked', String(k.mode === 'minor'));
+    $('keyName').textContent = germanName(k);
+  }
+
+  function refreshLevelUI() {
+    const L = SR.LEVELS[state.level - 1];
+    $('lvName').textContent = (L.special ? '✦ ' : '') + L.name; $('lvName').classList.toggle('gold', !!L.special);
+    $('lvDesc').textContent = state.level === 4 && !state.style ? 'Maestro는 위에서 작곡가를 고르면 그 스타일로 만들어져요 (지금은 Player 수준)' : SR.LEVELS[state.level - 1].desc;
+  }
+  function refreshHandsUI() {
+    const sheet = $('sheet');
+    sheet.classList.toggle('rh-off', !state.hands.rh);
+    sheet.classList.toggle('lh-off', !state.hands.lh);
+  }
+  function refreshTempoUI() {
+    $('bpmNum').textContent = state.bpm;
+    $('tbarw').setAttribute('aria-valuenow', state.bpm);
+    const tv = document.getElementById('tempoVal'); if (tv) tv.textContent = '= ' + state.bpm;
+  }
+
+  function newPiece() {
+    pending = false;
+    if (play.on) stopPlay(false);
+    state.piece = SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, state.style);
+    const lvName = (state.level === 4 && !state.style) ? SR.LEVELS[2].name : SR.LEVELS[state.level - 1].name; // 작곡가 없이 Maestro면 Player 수준
+    state.piece.title = (state.style ? COMPOSER[state.style] + ' - ' : '') + lvName + ' in ' + germanName(state.key);
+    layout && (layout.lastSys = -1);
+    render();
+    $('sheet').scrollTo({ top: 0 });
+    setStatus('준비됨 · ' + SR.BARS + '마디');
+  }
+
+  function keyChanged() {
+    refreshKeyUI();
+    savePrefs();
+    pending = true;
+  }
+
+  function toggleHand(h) {
+    const other = h === 'rh' ? 'lh' : 'rh';
+    const hs = state.hands;
+    if (!hs[h]) hs[h] = true;
+    else if (hs[other]) hs[h] = false;
+    else { hs[h] = false; hs[other] = true; } // 하나만 남은 손을 끄면 반대 손이 켜진다
+    refreshHandsUI();
+    savePrefs();
+  }
+
+
+  function init() {
+    loadPrefs();
+    buildKeyboard();
+    // ---- 레벨: 상하로 움직이는 커버플로우 (정면 카드가 선택된 레벨) ----
+    const ldial = $('levels'), NL = SR.LEVELS.length;
+    ldial.innerHTML = SR.LEVELS.map((l, i) => `<div class="lc${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}">${l.special ? '✦ ' : ''}${l.name}</div>`).join('');
+    const lcs = [...ldial.querySelectorAll('.lc')];
+    const ld = { pos: state.level - 1, target: state.level - 1, raf: 0, drag: null };
+    const clampL = x => Math.max(0, Math.min(NL - 1, x));
+    function ldRender(user) {
+      const front = Math.round(clampL(ld.pos));
+      lcs.forEach((el, i) => {
+        const d = i - ld.pos, ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
+        const y = ad <= 1 ? d * 46 : sg * (46 + (ad - 1) * 28);
+        el.style.transform = `translateY(${y.toFixed(1)}px) translateZ(${(-c1 * 60).toFixed(1)}px) rotateX(${(Math.max(-1, Math.min(1, d)) * 50).toFixed(1)}deg) scale(${(1 - 0.12 * c1).toFixed(3)})`;
+        el.style.zIndex = String(100 - Math.round(ad * 10));
+        el.style.opacity = ad <= 2 ? '1' : String(Math.max(0, 3 - ad));
+        el.style.setProperty('--dim', (ad < 0.5 ? 0 : 0.35 * c1).toFixed(2));
+        el.classList.toggle('front', i === front);
+        el.setAttribute('aria-selected', String(i === front));
+      });
+      if (front + 1 !== state.level) {
+        state.level = front + 1;
+        refreshLevelUI(); refreshStyleUI(); savePrefs();
+        if (user) pending = true;
+      }
+    }
+    function ldAnimate() {
+      cancelAnimationFrame(ld.raf);
+      const step = () => {
+        const diff = ld.target - ld.pos;
+        if (Math.abs(diff) < 0.002) { ld.pos = ld.target; ldRender(true); return; }
+        ld.pos += diff * 0.18; ldRender(true);
+        ld.raf = requestAnimationFrame(step);
+      };
+      ld.raf = requestAnimationFrame(step);
+    }
+    const ldSpacing = 46;
+    ldial.addEventListener('pointerdown', e => {
+      cancelAnimationFrame(ld.raf);
+      ld.drag = { y: e.clientY, pos: ld.pos, moved: false, ly: e.clientY, lt: performance.now(), v: 0, card: e.target.closest('.lc') };
+      ldial.setPointerCapture(e.pointerId); ldial.classList.add('drag');
+    });
+    ldial.addEventListener('pointermove', e => {
+      const g = ld.drag; if (!g) return;
+      const dy = e.clientY - g.y;
+      if (Math.abs(dy) > 5) g.moved = true;
+      if (!g.moved) return;
+      const now = performance.now();
+      g.v = 0.8 * g.v + 0.2 * ((e.clientY - g.ly) / Math.max(1, now - g.lt));
+      g.ly = e.clientY; g.lt = now;
+      ld.pos = clampL(g.pos - dy / ldSpacing);
+      ldRender(true);
+    });
+    const ldEnd = () => {
+      const g = ld.drag; if (!g) return;
+      ld.drag = null; ldial.classList.remove('drag');
+      if (g.moved) ld.target = clampL(Math.round(ld.pos + Math.max(-1, Math.min(1, -g.v * 140 / ldSpacing))));
+      else if (g.card) ld.target = +g.card.dataset.i;
+      else return;
+      ldAnimate();
+    };
+    ldial.addEventListener('pointerup', ldEnd); ldial.addEventListener('pointercancel', ldEnd);
+    ldial.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        ld.target = clampL(Math.round(ld.target) + (e.key === 'ArrowDown' ? 1 : -1)); ldAnimate();
+      }
+    });
+    ldial.addEventListener('wheel', e => {
+      e.preventDefault();
+      ld.target = clampL(Math.round(ld.target) + (e.deltaY > 0 ? 1 : -1)); ldAnimate();
+    }, { passive: false });
+    ldRender(false);
+
+    $('kb').addEventListener('click', e => {
+      const w = e.target.closest('.wk');
+      const b = e.target.closest('.bk');
+      if (w) {
+        state.key = { letter: w.dataset.letter, accidental: 'none', mode: state.key.mode };
+        keyChanged();
+      } else if (b && b.getAttribute('aria-disabled') !== 'true') {
+        const [l, acc] = SR.BLACK_KEYS[state.key.mode][+b.dataset.j];
+        state.key = { letter: l, accidental: acc, mode: state.key.mode };
+        keyChanged();
+      }
+    });
+    const setMode = m => {
+      if (state.key.mode === m) return;
+      const k = state.key;
+      let nk = { letter: k.letter, accidental: k.accidental, mode: m };
+      if (k.accidental !== 'none') { // 검은건반은 같은 자리의 건반을 유지 (D♭ ↔ c♯)
+        const hit = Object.entries(SR.BLACK_KEYS[k.mode]).find(([, [l, ac]]) => l === k.letter && ac === k.accidental);
+        const j = hit ? hit[0] : -1;
+        if (j >= 0) { const [l, ac] = SR.BLACK_KEYS[m][j]; nk = { letter: l, accidental: ac, mode: m }; }
+      }
+      state.key = SR.normalizeKey(nk);
+      keyChanged();
+    };
+    const body = $('kbody');
+    const flip = () => setMode(state.key.mode === 'major' ? 'minor' : 'major');
+    body.addEventListener('click', e => { if (!e.target.closest('.kb')) flip(); }); // 건반 밖(몸통 여백)을 누르면 전환
+    body.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === body) { e.preventDefault(); flip(); } });
+
+    // ---- 작곡가 커버플로우: 6장이 무한히 도는 회전목마. 정면에 온 작곡가가 곧 선택된 스타일 ----
+    const ids = Object.keys(SR.STYLES), NC = ids.length, wrap = $('styles');
+    wrap.innerHTML = ids.map(id => `<div class="cs" role="option" data-style="${id}" aria-label="${COMPOSER[id]}" title="${COMPOSER[id]}"><div class="fl"><div class="face off"><img src="faces/${id}.png" alt="" draggable="false"></div><div class="face on"><img src="faces/${id}_on.png" alt="" draggable="false"></div></div><div class="refl"><img class="off" src="faces/${id}.png" alt=""><img class="on" src="faces/${id}_on.png" alt=""></div></div>`).join('');
+    const cards = [...wrap.querySelectorAll('.cs')];
+    const cf = { pos: Math.max(0, ids.indexOf(state.style)), target: 0, raf: 0, size: 140, drag: null };
+    cf.target = cf.pos;
+    const mod = (x, m) => ((x % m) + m) % m;
+    function cfLayout() {
+      const W = wrap.clientWidth;
+      if (!W) return;
+      cf.size = Math.max(110, Math.min(250, W * 0.40));
+      wrap.style.setProperty('--cs', cf.size + 'px');
+      cfRender(false);
+    }
+    function cfRender(user) {
+      const sz = cf.size, front = mod(Math.round(cf.pos), NC);
+      cards.forEach((el, i) => {
+        let d = i - cf.pos; d -= NC * Math.round(d / NC); // -3 ~ 3 (원형)
+        const ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
+        const x = ad <= 1 ? d * sz * 0.78 : sg * (sz * 0.78 + (ad - 1) * sz * 0.36);
+        const rot = -Math.max(-1, Math.min(1, d)) * 58;
+        const sc = 1 - 0.2 * c1;
+        const z = -c1 * 90;
+        el.style.transform = `translateX(${x.toFixed(1)}px) translateZ(${z.toFixed(1)}px) rotateY(${rot.toFixed(1)}deg) scale(${sc.toFixed(3)})`;
+        el.style.zIndex = String(100 - Math.round(ad * 10));
+        el.style.opacity = ad <= 2 ? '1' : String(Math.max(0, 3 - ad));
+        el.style.setProperty('--dim', (ad < 0.5 ? 0 : 0.3 * c1).toFixed(2));
+        el.classList.toggle('front', i === front);
+        el.setAttribute('aria-selected', String(i === front));
+      });
+      if (ids[front] !== state.style) {
+        state.style = ids[front];
+        refreshStyleUI();
+        savePrefs();
+        if (user) pending = true;
+      }
+    }
+    function cfAnimate() {
+      cancelAnimationFrame(cf.raf);
+      const step = () => {
+        const diff = cf.target - cf.pos;
+        if (Math.abs(diff) < 0.002) { cf.pos = cf.target; cfRender(true); return; }
+        cf.pos += diff * 0.16;
+        cfRender(true);
+        cf.raf = requestAnimationFrame(step);
+      };
+      cf.raf = requestAnimationFrame(step);
+    }
+    const spacing = () => cf.size * 0.5;
+    wrap.addEventListener('pointerdown', e => {
+      cancelAnimationFrame(cf.raf);
+      cf.drag = { x: e.clientX, pos: cf.pos, moved: false, t: performance.now(), lx: e.clientX, lt: performance.now(), v: 0, card: e.target.closest('.cs') };
+      wrap.setPointerCapture(e.pointerId);
+      wrap.classList.add('drag');
+    });
+    wrap.addEventListener('pointermove', e => {
+      const g = cf.drag; if (!g) return;
+      const dx = e.clientX - g.x;
+      if (Math.abs(dx) > 5) g.moved = true;
+      if (!g.moved) return;
+      const now = performance.now();
+      g.v = 0.8 * g.v + 0.2 * ((e.clientX - g.lx) / Math.max(1, now - g.lt)); // px/ms
+      g.lx = e.clientX; g.lt = now;
+      cf.pos = g.pos - dx / spacing();
+      cfRender(true);
+    });
+    const endDrag = e => {
+      const g = cf.drag; if (!g) return;
+      cf.drag = null; wrap.classList.remove('drag');
+      if (g.moved) {
+        const extra = Math.max(-1.5, Math.min(1.5, -g.v * 140 / spacing()));
+        cf.target = Math.round(cf.pos + extra);
+      } else if (g.card) { // 옆 카드를 탭하면 그 카드를 정면으로
+        const i = cards.indexOf(g.card);
+        let d = i - cf.pos; d -= NC * Math.round(d / NC);
+        cf.target = Math.round(cf.pos + d);
+      } else return;
+      cfAnimate();
+    };
+    wrap.addEventListener('pointerup', endDrag);
+    wrap.addEventListener('pointercancel', endDrag);
+    wrap.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        cf.target = Math.round(cf.target) + (e.key === 'ArrowRight' ? 1 : -1);
+        cfAnimate();
+      }
+    });
+    wrap.addEventListener('wheel', e => {
+      if (Math.abs(e.deltaX) < Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      cf.pos += e.deltaX / (spacing() * 2); cf.target = Math.round(cf.pos); cfRender(true); cfAnimate();
+    }, { passive: false });
+    if (window.ResizeObserver) new ResizeObserver(cfLayout).observe(wrap); else window.addEventListener('resize', cfLayout);
+    cfLayout();
+
+
+    $('score').addEventListener('click', e => {
+      const t = e.target.closest('.hit');
+      if (t) toggleHand(t.dataset.hand);
+    });
+
+    // ---- 템포 조그셔틀: 커버플로우와 같은 방식(무한 반복은 없음, 40~208 양 끝에서 멈춤) ----
+    const tdial = $('tdial'), NT = TEMPI.length;
+    tdial.innerHTML = TEMPI.map((t, i) => `<div class="tc" role="option" data-i="${i}" aria-label="${t[0]} ${t[1]}"><div class="tn">${t[0]}</div></div>`).join('');
+    const tcs = [...tdial.querySelectorAll('.tc')];
+    const td = { pos: nearestTempo(state.bpm), target: 0, raf: 0, w: 100, drag: null, barMode: false };
+    td.target = td.pos;
+    const clampT = x => Math.max(0, Math.min(NT - 1, x));
+    function tdLayout() {
+      const W = tdial.clientWidth; if (!W) return;
+      td.w = Math.max(84, Math.min(120, W * 0.27));
+      tdial.style.setProperty('--tw', td.w + 'px');
+      tdRender(false);
+    }
+    function tdRender(user) {
+      const w = td.w, front = Math.round(clampT(td.pos));
+      tcs.forEach((el, i) => {
+        const d = i - td.pos, ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
+        const x = ad <= 1 ? d * w * 0.8 : sg * (w * 0.8 + (ad - 1) * w * 0.34);
+        el.style.transform = `translateX(${x.toFixed(1)}px) translateZ(${(-c1 * 70).toFixed(1)}px) rotateY(${(-Math.max(-1, Math.min(1, d)) * 55).toFixed(1)}deg) scale(${(1 - 0.18 * c1).toFixed(3)})`;
+        el.style.zIndex = String(100 - Math.round(ad * 10));
+        el.style.opacity = ad <= 2.5 ? '1' : String(Math.max(0, 3.5 - ad));
+        el.style.setProperty('--dim', (ad < 0.5 ? 0 : 0.35 * c1).toFixed(2));
+        el.classList.toggle('front', i === front);
+        el.setAttribute('aria-selected', String(i === front));
+      });
+      // 진행 막대: 정면 카드의 빠르기를 따라 부드럽게 이동 (40~208)
+      const p = clampT(td.pos), lo = Math.floor(p), hi = Math.min(NT - 1, lo + 1);
+      const val = td.barMode ? state.bpm : TEMPI[lo][1] + (TEMPI[hi][1] - TEMPI[lo][1]) * (p - lo);
+      const pct = ((val - 40) / (208 - 40) * 100).toFixed(2) + '%';
+      $('tfill').style.width = pct; $('tthumb').style.left = pct;
+      if (!td.barMode && TEMPI[front][1] !== state.bpm) {
+        state.bpm = TEMPI[front][1];
+        refreshTempoUI();
+        savePrefs();
+      }
+    }
+    function tdAnimate() {
+      cancelAnimationFrame(td.raf);
+      const step = () => {
+        const diff = td.target - td.pos;
+        if (Math.abs(diff) < 0.002) { td.pos = td.target; tdRender(true); return; }
+        td.pos += diff * 0.18; tdRender(true);
+        td.raf = requestAnimationFrame(step);
+      };
+      td.raf = requestAnimationFrame(step);
+    }
+    const tdSpacing = () => td.w * 0.5;
+    // 진행 막대를 직접 움직이면 템포가 바로 바뀌고, 가장 가까운 빠르기말 카드가 정면으로 온다
+    const tbw = $('tbarw');
+    const posOf = v => { let i = 0; while (i < NT - 2 && v >= TEMPI[i + 1][1]) i++; return i + (v - TEMPI[i][1]) / (TEMPI[i + 1][1] - TEMPI[i][1]); };
+    const barSet = e => {
+      const r = tbw.querySelector('.tbar').getBoundingClientRect();
+      const v = Math.round(40 + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 168);
+      td.barMode = true; cancelAnimationFrame(td.raf);
+      if (v !== state.bpm) { state.bpm = v; refreshTempoUI(); }
+      td.pos = posOf(v); td.target = nearestTempo(v);
+      tdRender(true);
+    };
+    let barDrag = false;
+    tbw.addEventListener('pointerdown', e => { barDrag = true; tbw.setPointerCapture(e.pointerId); barSet(e); });
+    tbw.addEventListener('pointermove', e => { if (barDrag) barSet(e); });
+    const barEnd = () => { if (!barDrag) return; barDrag = false; savePrefs(); tdAnimate(); };
+    tbw.addEventListener('pointerup', barEnd); tbw.addEventListener('pointercancel', barEnd);
+    tdial.addEventListener('pointerdown', e => {
+      td.barMode = false;
+      cancelAnimationFrame(td.raf);
+      td.drag = { x: e.clientX, pos: td.pos, moved: false, lx: e.clientX, lt: performance.now(), v: 0, card: e.target.closest('.tc') };
+      tdial.setPointerCapture(e.pointerId); tdial.classList.add('drag');
+    });
+    tdial.addEventListener('pointermove', e => {
+      const g = td.drag; if (!g) return;
+      const dx = e.clientX - g.x;
+      if (Math.abs(dx) > 5) g.moved = true;
+      if (!g.moved) return;
+      const now = performance.now();
+      g.v = 0.8 * g.v + 0.2 * ((e.clientX - g.lx) / Math.max(1, now - g.lt));
+      g.lx = e.clientX; g.lt = now;
+      td.pos = clampT(g.pos - dx / tdSpacing());
+      tdRender(true);
+    });
+    const tdEnd = () => {
+      const g = td.drag; if (!g) return;
+      td.drag = null; tdial.classList.remove('drag');
+      if (g.moved) td.target = clampT(Math.round(td.pos + Math.max(-2, Math.min(2, -g.v * 140 / tdSpacing()))));
+      else if (g.card) td.target = +g.card.dataset.i;
+      else return;
+      tdAnimate();
+    };
+    tdial.addEventListener('pointerup', tdEnd); tdial.addEventListener('pointercancel', tdEnd);
+    tdial.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault(); td.barMode = false;
+        td.target = clampT(Math.round(td.target) + (e.key === 'ArrowRight' ? 1 : -1)); tdAnimate();
+      }
+    });
+    tdial.addEventListener('wheel', e => {
+      if (Math.abs(e.deltaX) < Math.abs(e.deltaY)) return;
+      e.preventDefault(); td.barMode = false;
+      td.pos = clampT(td.pos + e.deltaX / (tdSpacing() * 2)); td.target = Math.round(td.pos); tdRender(true); tdAnimate();
+    }, { passive: false });
+    if (window.ResizeObserver) new ResizeObserver(tdLayout).observe(tdial); else window.addEventListener('resize', tdLayout);
+    tdLayout();
+
+    const drawer = $('drawer'), pianoBtn = $('pianoBtn');
+    pianoBtn.addEventListener('click', () => setDrawer(drawer.hidden));
+    $('scrim').addEventListener('click', () => setDrawer(false));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) setDrawer(false); });
+
+    $('playBtn').addEventListener('click', () => { if (play.paused) resumePlay(); else if (play.on) stopPlay(false); else startPlay(); });
+    $('newBtn').addEventListener('click', newPiece);
+
+    let resizeTimer = 0;
+    const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 120); };
+    if (window.ResizeObserver) new ResizeObserver(onResize).observe($('sheet'));
+    else window.addEventListener('resize', onResize);
+
+    refreshKeyUI(); refreshStyleUI(); refreshLevelUI(); refreshHandsUI(); refreshTempoUI();
+    newPiece();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
+  }
+
+  window.SRApp = { state, render, toggleHand };
+  init();
+})();
