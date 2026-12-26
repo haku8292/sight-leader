@@ -83,9 +83,26 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #playBtn svg { fill: currentColor; stroke: none; }
 @media (max-width: 560px) { .tb { width: 44px; height: 44px; top: 8px; } #playBtn { left: 8px; } #newBtn { right: 8px; } }
 /* 악보 위 제목/템포가 곧 설정 버튼 */
-.sheet .tt { cursor: pointer; text-decoration: underline dotted rgba(36,29,22,.5); text-underline-offset: 5px; }
-.sheet .tempo { cursor: pointer; }
+/* 눌러서 설정을 여는 글자: 푸른 잉크색 + 점선 밑줄 + 누르는 동안 형광펜 배경 */
+.sheet { --tap-ink: #17120d; }
+:is(.sheet, #ctl) .tt { cursor: pointer; fill: var(--tap-ink); font-weight: 800; stroke: var(--tap-ink); stroke-width: .6px; stroke-linejoin: round; }
+:is(.sheet, #ctl) .tempo { cursor: pointer; color: var(--tap-ink) !important; }
+.sheet g.tempo text, #ctl g.tempo text { font-weight: 800; stroke: var(--tap-ink); stroke-width: .6px; stroke-linejoin: round; }
+:is(.sheet, #ctl) .tsh, :is(.sheet, #ctl) .tsh * { fill: #141c2b; stroke: #141c2b; color: #141c2b; filter: none; pointer-events: none; }
+:is(.sheet, #ctl) text.tsh { fill: transparent; stroke: none; }
+:is(.sheet, #ctl) text.tsh .tt { fill: #141c2b; stroke: #141c2b; }
+:is(.sheet, #ctl) .thit { transition: fill .12s; }
+:is(.sheet, #ctl) .thit:active { fill: rgba(0,0,0,.12); }
+@media (hover: hover) { :is(.sheet, #ctl) .thit:hover { fill: rgba(0,0,0,.12); } }
 
+#ctl { --tap-ink: #f3f7fd; }
+#ctl > text:not(.tsh) { fill: #a9b7ca; }
+#ctl .tsh, #ctl .tsh * { fill: #000 !important; stroke: #000 !important; }
+#ctl text.tsh { fill: transparent !important; stroke: none !important; }
+#ctl .thit:active { fill: rgba(255,255,255,.16); }
+@media (hover: hover) { #ctl .thit:hover { fill: rgba(255,255,255,.16); } }
+#ctl { position: absolute; z-index: 17; overflow: visible; pointer-events: none; }
+#ctl .thit { pointer-events: all; }
 /* 선택한 칩의 설정 컨트롤: 악보 위에 떠 있는 카드 */
 .scrim { position: absolute; inset: 0; z-index: 15; background: rgba(0, 0, 0, 0.5); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 .scrim[hidden] { display: none; }
@@ -105,7 +122,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .panel h2 .hv.gold { color: #f3d98a; }
 
 /* 조성 선택: 입체 건반 */
-.kbody { position: relative; padding: calc(var(--kw) * .5) calc(var(--kw) * .5) calc(var(--kw) * .45); border-radius: 16px 16px 10px 10px; cursor: pointer; flex: none; color: #2a3340;
+.kbody { position: relative; padding: calc(var(--kw) * 1.9) calc(var(--kw) * .5) calc(var(--kw) * .45); border-radius: 16px 16px 10px 10px; cursor: pointer; flex: none; color: #2a3340;
   background: linear-gradient(180deg, #fbfbfd 0%, #e9ecf1 55%, #d5dae2 100%);
   border: 1px solid #9aa4b3;
   box-shadow: inset 0 1px 0 #fff, inset 0 -8px 10px rgba(0,0,0,.10), 0 10px 18px rgba(0,0,0,.45); transition: background .15s; }
@@ -114,6 +131,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   border-color: #3b434f;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 -8px 10px rgba(0,0,0,.6), 0 10px 18px rgba(0,0,0,.55); }
 .kb { cursor: default; }
+.kmode { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--kw) * 1.9 - 7px); display: flex; align-items: center; justify-content: center; font-size: clamp(13px, calc(var(--kw) * .3), 22px); font-weight: 800; letter-spacing: .1em; pointer-events: none; }
+.kbody[aria-checked="true"] .wk, .kbody[aria-checked="true"] .bk { text-transform: lowercase; }
 /* 작곡가 선택: 커버플로우 (무한 회전) */
 .styles { position: relative; height: calc(var(--cs, 140px) + 44px); perspective: 1000px; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; margin-top: 8px; }
 .styles.drag { cursor: grabbing; }
@@ -192,32 +211,39 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .lv.special { border-color: #d9b45a; color: #f3d98a; }
 .lv.special[aria-pressed="true"] { background: #d9b45a; color: #2a2008; border-color: #d9b45a; }
 .lv[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.ldial { position: relative; height: 168px; perspective: 600px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; }
+.ldial { position: relative; height: 148px; perspective: 700px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; }
 .ldial.drag { cursor: grabbing; }
 .ldial:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 12px; }
-.lc { position: absolute; left: 50%; top: 50%; width: min(74%, 260px); height: 50px; margin: -25px 0 0 calc(min(74%, 260px) / -2); border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700; will-change: transform; }
-.lc.special { border-color: #d9b45a; color: #f3d98a; }
-.lc::after { content: ""; position: absolute; inset: 0; border-radius: 12px; background: #000; opacity: var(--dim, 0); pointer-events: none; }
-.lc.front { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.lc.special.front { background: #d9b45a; color: #2a2008; border-color: #d9b45a; }
+.lc { position: absolute; left: 50%; top: 50%; width: 80px; height: 118px; margin: -59px 0 0 -40px; border-radius: 12px; background: #fff; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.1); will-change: transform; }
+.lc img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; -webkit-user-drag: none; }
+.lc::after { content: ""; position: absolute; inset: 0; background: #000; opacity: var(--dim, 0); pointer-events: none; }
+.lc.front { box-shadow: 0 0 0 3px var(--accent); }
+.lc.special.front { box-shadow: 0 0 0 3px #d9b45a; }
 .lvdesc { margin: 0 0 8px; color: var(--muted); font-size: 13px; min-height: 20px; }
 #bpmText { font-variant-numeric: tabular-nums; }
 #bpmText .qn { vertical-align: -3px; margin-right: 1px; }
 .tbarw { padding: 10px 8px; margin: 0 -8px -4px; touch-action: none; cursor: pointer; }
 .tbarw.locked { opacity: .45; pointer-events: none; }
 .tbar { position: relative; height: 8px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); }
-.tbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: var(--accent); }
-.tbar b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); left: 0; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.tbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: #6b7687; }
+.tbar b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid #6b7687; left: 0; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .tbarl { display: flex; justify-content: space-between; margin-top: 4px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.tdial { position: relative; height: 96px; margin-top: 8px; perspective: 700px; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; }
+.tdial { position: relative; height: 160px; margin-top: 8px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 78%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 78%, transparent 100%); }
 .tdial.drag { cursor: grabbing; }
 .tdial:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 12px; }
 .tdial.locked { opacity: .45; pointer-events: none; }
-.tc { position: absolute; left: 50%; top: 10px; width: var(--tw, 100px); height: 72px; margin-left: calc(var(--tw, 100px) / -2); border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; will-change: transform; transform-style: preserve-3d; }
-.tc .tn { font-size: 14px; font-weight: 600; }
-.tc .tv { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.tc::after { content: ""; position: absolute; inset: 0; border-radius: 12px; background: #000; opacity: var(--dim, 0); pointer-events: none; }
-.tc.front { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.tdial::before, .tdial::after { content: ""; position: absolute; left: 12%; right: 12%; height: 1px; border-radius: 1px; background: #4b5566; opacity: .9; pointer-events: none; z-index: 200; }
+.tdial::before { top: calc(50% - 20px); }
+.tdial::after { top: calc(50% + 18px); }
+.tc { position: absolute; left: 0; right: 0; top: 50%; height: 32px; margin-top: -16px; display: flex; align-items: baseline; justify-content: center; gap: 10px; line-height: 32px; color: #6a7586; will-change: transform, opacity; }
+.tc .tn { font-size: 17px; font-weight: 600; }
+.tc .tv svg { vertical-align: -2px; margin-right: 1px; }
+.tc .tv { display: none; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tc.front { color: #6a7586; }
+.tc.front .tn { color: var(--accent); }
+.tc.front .tv { color: #cfd6df; }
+.tc.front .tn { font-size: 21px; font-weight: 800; }
+.tc.front .tv { display: inline; }
 .hands { display: flex; gap: 8px; }
 .hand { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); font-weight: 600; }
 .hand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
@@ -250,6 +276,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       <h2><span class="hl">Scale</span><span class="hv" id="keyName">C-dur</span></h2>
       <div class="keybox">
         <div class="kbody" id="kbody" role="switch" aria-checked="false" aria-label="피아노 몸통: 흰색 장조, 검은색 단조 (누르면 전환)" tabindex="0">
+          <div class="kmode" id="kmode" aria-hidden="true"></div>
           <div class="kb" id="kb" role="group" aria-label="미니 건반 조성 선택"></div>
         </div>
       </div>

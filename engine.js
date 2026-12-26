@@ -26,7 +26,7 @@
     { id: 1, name: 'Beginner', eng: 2, desc: '오른손 화음 + 한 음, 왼손 화음' },
     { id: 2, name: 'Reader', eng: 4, desc: '오른손 4분음표 선율, 왼손 왈츠 반주' },
     { id: 3, name: 'Player', eng: 6, desc: '오른손 8분음표, 왼손 8분음표 분산화음' },
-    { id: 4, name: 'Maestro', eng: 7, desc: '작곡가 스타일: 7화음, 16분음표, 당김음, 스타일별 반주형과 박자', special: true }
+    { id: 4, name: 'Maestro', eng: 7, desc: '각 작곡가의 코드진행, 연주 테크닉 및 다양한 박자', special: true }
   ];
 
   function accToAlter(a) { return a === 'sharp' ? 1 : a === 'flat' ? -1 : 0; }
@@ -589,7 +589,9 @@
     const cc = colorChord(c, BACH_DATA.cq);
     const ii7 = !cc.ov && d === 1 && !kit.minor && rng() < 0.5; // ii는 m7로 (Bach의 ii–V)
     const use = cc.use === 'tri' && ii7 ? 'sev' : cc.use;
-    const barChord = cc.chord || (ii7 ? rootSym(kit, d) + 'm7' : null);
+    const isPedal = idx >= BARS - 5 && idx <= BARS - 2;
+    let barChord = cc.chord || (ii7 ? rootSym(kit, d) + 'm7' : null);
+    if (isPedal && d !== 4) barChord = (barChord || triLabel(kit, d)) + '/' + rootSym(kit, 4); // 딸림음 페달 위의 화음: 예) C/G
     const RH = [64, 86], LH = [38, 64];
     const phrase = Math.floor(idx / 4), k = idx % 4;
     const leader = phrase % 2 === 0 ? 'rh' : 'lh';
@@ -630,6 +632,15 @@
       if (idx === 0) {
         out[leader] = subjectIn(leader, false);
         out[other] = [rest(0, N)];
+        return out;
+      }
+      if (isPedal) { // 끝나기 전 4마디: 으뜸음 대신 딸림음(V)을 왼손 저음에 붙들고 위에서 화음이 바뀌며 긴장을 쌓는다
+        const pr = kit.rootNear(4, 36, 50, st.pedalMidi || 43);
+        st.pedalMidi = pr.midi;
+        const pk = idx - (BARS - 5); // 0..3
+        out.lh = pk < 2 ? (N === 4 ? [evn(0, 2, [pr]), evn(2, 2, [pr])] : Array.from({ length: N }, (_, i) => evn(i, 1, [pr])))
+          : Array.from({ length: N * 2 }, (_, i) => evn(i * 0.5, 0.5, [pr])); // 뒤 두 마디는 8분음표로 두드려 긴장을 높인다
+        out.rh = pk === 3 ? cadence('rh') : (pk % 2 === 0 ? subjectIn('rh', false) : counter('rh'));
         return out;
       }
       let tex = ['state', 'answer', null, 'cadence'][k];
@@ -1382,7 +1393,7 @@
     const state = { lhChord: null, lhRoot: 48 };
     let prevRh = null;
     const bars = prog.map((deg, bi) => {
-      const label = sty ? sty.bars[bi].chord : null;
+      const label = sty ? String(sty.bars[bi].chord).replace(/\/[A-G][♯♭]*$/, '') : null; // 하위 레벨엔 딸림음 페달이 없으니 슬래시 베이스 표기는 뺀다
       const tri = label ? adjustTriad(triad(key, deg), label) : triad(key, deg);
       const rhChord = chooseVoicing(closedVoicings(tri, RH_LO, RH_HI), prevRh, 70);
       prevRh = rhChord;

@@ -264,6 +264,7 @@
     return o;
   }
 
+  let titleWide = '';
   function render() {
     const piece = state.piece;
     const sheet = $('sheet');
@@ -285,10 +286,24 @@
     const sysH = 250;
     const top = 54, gap = 80;
     const narrow = cw < 560;
-    const pad = narrow ? 122 : 80; // 제목(맨 위 가운데)과 위쪽 아이콘 버튼 자리. 좁은 화면에서는 제목을 버튼 아래로 내린다
+    const tparts = piece.titleParts || [{ t: piece.title || '' }];
+    const fsz = narrow ? 17 : 21;
+    let twoLine = tparts.length > 3; // 작곡가가 있으면 기기 폭과 상관없이 항상 두 줄
+    if (false) try { // 제목이 화면 가로보다 길면 두 줄: 윗줄 작곡가, 아랫줄 '레벨 in 조성'
+      const cx = document.createElement('canvas').getContext('2d');
+      cx.font = `800 ${fsz}px Georgia, 'Times New Roman', 'Noto Serif KR', serif`;
+      const full = tparts.map(x => x.t).join('');
+      twoLine = tparts.length > 3 && cx.measureText(full).width + full.length * fsz * 0.02 > Math.min(cw, sheet.clientWidth || cw) - 20;
+      // 웹폰트가 늦게 로드돼 실제 글자가 더 넓어진 경우: 그리고 난 뒤 잰 결과를 기억해 두었다가 두 줄로
+      if (tparts.length > 3 && titleWide === full + '|' + Math.min(cw, sheet.clientWidth || cw)) twoLine = true;
+    } catch (e) { /* 측정 불가면 한 줄 */ }
+    const pad = (narrow && !twoLine ? 122 : 80) + (twoLine ? 34 : 0); // 제목(맨 위 가운데)과 위쪽 아이콘 버튼 자리. 좁은 화면에서는 제목을 버튼 아래로 내린다
     layout = { n, W, headerW, padX, sysH, top, gap, sysCount, pad, N };
-
-    let out = `<text x="${f1(cw / 2)}" y="${narrow ? 82 : 38}" text-anchor="middle" font-size="${narrow ? 17 : 21}" font-weight="600" letter-spacing=".02em" fill="var(--ink)" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${(piece.titleParts || [{ t: piece.title || '' }]).map(x => x.p ? `<tspan class="tt" data-p="${x.p}">${x.t}</tspan>` : x.t).join('')}</text>`;
+    const tsp = x => x.p ? `<tspan class="tt" data-p="${x.p}">${x.t}</tspan>` : x.t;
+    const titleBody = twoLine
+      ? `<tspan x="${f1(cw / 2)}" dy="0">${tparts[0].p ? tsp(tparts[0]) : tparts[0].t}</tspan><tspan x="${f1(cw / 2)}" dy="${fsz + 28}">${tparts.slice(2).map(tsp).join('')}</tspan>`
+      : tparts.map(tsp).join('');
+    let out = `<text x="${f1(cw / 2)}" y="${twoLine ? 30 : narrow ? 82 : 38}" text-anchor="middle" font-size="${narrow ? 17 : 21}" font-weight="600" letter-spacing=".02em" fill="var(--ink)" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${titleBody}</text>`;
     for (let si = 0; si < sysCount; si++) {
       const y0 = pad + si * sysH;
       const tSpec = staffSpec('treble', y0 + top);
@@ -319,7 +334,7 @@
             const cy = Math.min(spec.yTop - 14, hi - 16); // 높은 음/보조선과 겹치지 않게
             out += `<text class="chord" x="${f1(xOfBeat(barX0, W, 0, N) - 6)}" y="${f1(cy)}">${piece.bars[bi].chord || ''}</text>`;
             if (bi === 0) { // 첫 마디 위: 4분음표 = 템포
-              const tx0 = x0 + 8, ty = cy - 24; // 높은음자리표 위: 빠르기말 + 4분음표 = 수치
+              const tx0 = x0 + 8, ty = spec.yTop - (twoLine ? 31 : 38); // 제목이 두 줄이면 제목과 멀어지도록 악보(높은음자리표) 쪽으로 더 내려 붙인다 // 높은음자리표 위: 빠르기말 + 4분음표 = 수치
               out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="17" font-weight="700" font-style="italic" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
             }
           }
@@ -352,6 +367,14 @@
     setCursor(play.on ? play.gb : 0, false);
     layoutTempo();
     addHitAreas();
+    try { // 실제로 그려진 제목이 화면보다 넓으면(글꼴이 늦게 로드된 경우 등) 두 줄로 다시 그린다
+      const tt = svg.querySelector('text:not(.tsh)');
+      const vw = Math.min(cw, sheet.clientWidth || cw);
+      if (tt && !twoLine && tparts.length > 3 && tt.getComputedTextLength() > vw - 20) {
+        const key = tparts.map(x => x.t).join('') + '|' + vw;
+        if (titleWide !== key) { titleWide = key; render(); return; }
+      }
+    } catch (e) { /* 측정 불가 */ }
   }
 
   function setCursor(gb, scroll) {
@@ -624,15 +647,51 @@
   let pending = false;
   function applyPending() { if (pending) { pending = false; newPiece(); } }
   // 칩을 누르면 그 항목의 컨트롤만 열린다. 모두 닫힐 때 바뀐 설정이 악보에 반영된다.
+  // 설정창이 열려 있는 동안 제목·템포 글자를 반투명 판 위로 올린다: 사본을 위쪽 겹 위에 얹어 그대로 눌러 다른 설정으로 바꿀 수 있다
+  function buildCtlLayer() {
+    const svg = $('score'), stage = $('drawer').parentElement; if (!svg) return;
+    let L = document.getElementById('ctl');
+    if (!L) {
+      L = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); L.id = 'ctl'; stage.appendChild(L);
+      L.addEventListener('click', e => { const pp = e.target.closest('[data-p]'); if (pp) setDrawer(true, pp.dataset.p); });
+    }
+    const r = svg.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    L.style.left = (r.left - s.left) + 'px'; L.style.top = (r.top - s.top) + 'px';
+    L.setAttribute('width', r.width); L.setAttribute('height', r.height); L.setAttribute('viewBox', svg.getAttribute('viewBox'));
+    L.innerHTML = '';
+    [...svg.querySelectorAll(':scope > text:not(.sys-label), g.tempo')].forEach(n => {
+      const c = n.cloneNode(true);
+      c.querySelectorAll('[id]').forEach(x => x.removeAttribute('id')); c.removeAttribute('id');
+      L.appendChild(c);
+    });
+    // 제목 조각의 누름 영역은 악보 쪽 것을 그대로 복사한다
+    svg.querySelectorAll(':scope > .thit').forEach(n => L.appendChild(n.cloneNode(true)));
+  }
   function setDrawer(open, which) {
     const drawer = $('drawer');
     const wasOpen = !drawer.hidden;
     if (open && !wasOpen) pausePlay();
     drawer.hidden = !open;
     $('scrim').hidden = !open;
+    const switching = open && wasOpen && drawer.dataset.open !== which;
     if (open) drawer.dataset.open = which; else delete drawer.dataset.open;
-    if (open) drawer.scrollTop = 0;
-    if (wasOpen && !open) applyPending();
+    if (switching) { applyPending(); refreshTempoScore(); } // 다른 컨트롤로 넘어가면 앞 컨트롤의 변경이 제목에 반영된다
+    if (open) {
+      // 설정 패널은 제목·템포 글자 바로 아래(첫 줄 음표 자리)에 띄운다. 글자는 가려지지 않아서 다른 설정으로 바로 바꿔 누를 수 있다
+      let top = 8;
+      try {
+        const st = drawer.parentElement.getBoundingClientRect();
+        const tg = document.querySelector('#score g.tempo'), tt = document.querySelector('#score text');
+        const bottoms = [tg, tt].filter(Boolean).map(el => el.getBoundingClientRect().bottom - st.top);
+        if (bottoms.length) top = Math.max(8, Math.round(Math.max(...bottoms) + 10));
+        top = Math.min(top, Math.round(st.height * 0.5));
+      } catch (e) { /* 기본 위치 */ }
+      drawer.style.top = top + 'px'; drawer.style.maxHeight = `calc(100% - ${top + 8}px)`;
+      $('scrim').style.top = '0px'; // 위쪽 제목·템포 영역도 같은 반투명 판으로 덮는다
+      drawer.scrollTop = 0;
+      buildCtlLayer();
+    } else { const cl = document.getElementById('ctl'); if (cl) cl.innerHTML = ''; }
+    if (wasOpen && !open) { applyPending(); refreshTempoScore(); }
   }
   function buildKeyboard() {
     const kb = $('kb');
@@ -660,11 +719,11 @@
   function refreshStyleUI() {
     $('styleTitle').textContent = state.style ? COMPOSER[state.style] : '—';
     const SD = {
-      bach: '대위법·푸가(주제 제시와 응답, 반진행, 스트레토) / 독립된 왼손 선율 / 5도권 순환 진행',
-      mozart: '알베르티 베이스 등 반주 8종 / 음계 질주·트릴·턴 / I–IV–I–V 중심 진행, 장조 속 단조 그늘과 반음계 하행',
-      beethoven: '짧은 모티프를 시퀀스로 발전 / 옥타브·북소리·트레몰로 반주, 총휴지 / I–V 대비가 강한 진행',
-      schubert: '노래 같은 선율 / 장·단조 차용화음(IV → iv) / 흐르는 분산화음·반복 화음·기타 반주',
-      chopin: '녹턴·왈츠·에튀드 질감, 넓은 아르페지오 / 풍부한 리듬 셀과 장식 / vi·iii로 흐르는 서정적 진행',
+      bach: '푸가·인벤션 / 대위법(주제 제시와 응답, 반진행, 스트레토) / 독립된 두 성부 / 딸림음 페달포인트',
+      mozart: '알베르티 베이스 / 음계 진행과 장식 / 순수한 3화음 중심의 고전 소나타 진행',
+      beethoven: '짧은 모티프의 발전 / 옥타브·지속음·분산화음 반주 / I–V 대비가 강한 소나타 진행',
+      schubert: '노래 같은 선율(리트) / 장·단조 차용화음 / 왼손 동음 화음연타·분산화음 반주',
+      chopin: '녹턴(넓은 아르페지오) / 왈츠 반주 / 서정적 선율과 풍부한 화성',
       evans: 'ii–V–I 재즈 진행 / 9·11·13 텐션과 얼터드 화음 / 근음 없는 왼손 보이싱'
     };
     $('styleDesc').textContent = state.style ? SD[state.style] : '';
@@ -691,6 +750,7 @@
       el.setAttribute('aria-label', enabled ? l + accSym(acc) + (k.mode === 'major' ? ' 장조' : ' 단조') : '선택할 수 없음');
     });
     $('kbody').setAttribute('aria-checked', String(k.mode === 'minor'));
+    $('kmode').textContent = k.mode === 'minor' ? 'minor' : 'MAJOR';
     $('keyName').textContent = germanName(k);
   }
 
@@ -707,19 +767,40 @@
   // 작은 글씨도 손가락으로 누를 수 있게, 제목 조각과 템포 주위에 투명한 눌림 영역을 깐다
   function addHitAreas() {
     const svg = $('score'); if (!svg) return;
-    svg.querySelectorAll('.thit').forEach(r => r.remove());
+    svg.querySelectorAll('.thit, .tsh').forEach(r => r.remove());
+    // 눌리는 글자 그림자: 필터 대신 어두운 사본을 아래·옆으로 어긋나게 두 겹 깔아 어떤 브라우저에서도 선명하게 보이게 한다
+    const shadow = (src, dx, dy, op) => {
+      if (!src) return;
+      const c = src.cloneNode(true);
+      c.querySelectorAll('.thit, .tsh').forEach(n => n.remove()); c.removeAttribute('id'); c.removeAttribute('data-p'); c.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+      c.setAttribute('class', (c.getAttribute('class') || '') + ' tsh'); c.setAttribute('aria-hidden', 'true');
+      c.setAttribute('transform', `translate(${dx} ${dy})`); c.style.opacity = String(op); c.style.pointerEvents = 'none';
+      src.parentNode.insertBefore(c, src);
+    };
+    const tempoG = svg.querySelector('g.tempo'), titleT = svg.querySelector('text');
+    shadow(tempoG, 1, 3, 0.28); shadow(tempoG, 0.6, 1.6, 0.5);
+    shadow(titleT, 1, 3, 0.28); shadow(titleT, 0.6, 1.6, 0.5);
     const mk = (box, p, parent, before) => {
       const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      r.setAttribute('class', 'thit'); r.setAttribute('data-p', p); r.setAttribute('fill', 'transparent');
+      r.setAttribute('class', 'thit'); r.setAttribute('data-p', p); r.setAttribute('fill', 'transparent'); r.setAttribute('rx', '6');
       r.setAttribute('x', (box.x - 8).toFixed(1)); r.setAttribute('y', (box.y - 8).toFixed(1));
       r.setAttribute('width', (box.width + 16).toFixed(1)); r.setAttribute('height', (box.height + 16).toFixed(1));
       r.style.cursor = 'pointer';
       parent.insertBefore(r, before);
     };
     try {
-      const title = svg.querySelector('text');
-      svg.querySelectorAll('.tt').forEach(t => mk(t.getBBox(), t.dataset.p, svg, title));
-      const tg = svg.querySelector('g.tempo');
+      const title = svg.querySelector('text:not(.tsh)');
+      // 글자별 영역을 합쳐서 구한다: 두 줄 제목에서 getBBox가 제목 전체를 돌려주는 브라우저가 있다
+      const ext = t => {
+        try {
+          const n = t.getNumberOfChars(); if (!n) return t.getBBox();
+          let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+          for (let i = 0; i < n; i++) { const r = t.getExtentOfChar(i); x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.width); y1 = Math.max(y1, r.y + r.height); }
+          return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+        } catch (e) { return t.getBBox(); }
+      };
+      svg.querySelectorAll('text:not(.tsh) .tt').forEach(t => mk(ext(t), t.dataset.p, svg, title));
+      const tg = svg.querySelector('g.tempo:not(.tsh)');
       if (tg) mk(tg.getBBox(), 'tempo', tg, tg.firstChild);
     } catch (e) { /* 글자 크기를 아직 잴 수 없을 때는 글자 자체를 눌러야 한다 */ }
   }
@@ -734,6 +815,10 @@
   function refreshTempoUI() {
     $('bpmNum').textContent = state.bpm;
     $('tbarw').setAttribute('aria-valuenow', state.bpm);
+    if (!$('drawer').hidden) return; // 설정창이 열려 있는 동안 악보 위 템포 글자는 그대로 두고, 닫히는 순간 바꾼다
+    refreshTempoScore();
+  }
+  function refreshTempoScore() {
     const tv = document.getElementById('tempoVal'); if (tv) tv.textContent = '= ' + state.bpm;
     layoutTempo();
     addHitAreas();
@@ -772,9 +857,9 @@
   function init() {
     loadPrefs();
     buildKeyboard();
-    // ---- 레벨: 상하로 움직이는 커버플로우 (정면 카드가 선택된 레벨) ----
+    // ---- 레벨: 좌우로 움직이는 커버플로우 (인류 진화 그림 4컷) (정면 카드가 선택된 레벨) ----
     const ldial = $('levels'), NL = SR.LEVELS.length;
-    ldial.innerHTML = SR.LEVELS.map((l, i) => `<div class="lc${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}">${l.special ? '✦ ' : ''}${l.name}</div>`).join('');
+    ldial.innerHTML = SR.LEVELS.map((l, i) => `<div class="lc${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}"><img src="evo/${i + 1}.png" alt="${l.name}" draggable="false"></div>`).join('');
     const lcs = [...ldial.querySelectorAll('.lc')];
     const ld = { pos: state.level - 1, target: state.level - 1, raf: 0, drag: null };
     const clampL = x => Math.max(0, Math.min(NL - 1, x));
@@ -782,8 +867,8 @@
       const front = Math.round(clampL(ld.pos));
       lcs.forEach((el, i) => {
         const d = i - ld.pos, ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
-        const y = ad <= 1 ? d * 46 : sg * (46 + (ad - 1) * 28);
-        el.style.transform = `translateY(${y.toFixed(1)}px) translateZ(${(-c1 * 60).toFixed(1)}px) rotateX(${(Math.max(-1, Math.min(1, d)) * 50).toFixed(1)}deg) scale(${(1 - 0.12 * c1).toFixed(3)})`;
+        const y = ad <= 1 ? d * 84 : sg * (84 + (ad - 1) * 40);
+        el.style.transform = `translateX(${y.toFixed(1)}px) translateZ(${(-c1 * 80).toFixed(1)}px) rotateY(${(-Math.max(-1, Math.min(1, d)) * 45).toFixed(1)}deg) scale(${(1 - 0.12 * c1).toFixed(3)})`;
         el.style.zIndex = String(100 - Math.round(ad * 10));
         el.style.opacity = ad <= 2 ? '1' : String(Math.max(0, 3 - ad));
         el.style.setProperty('--dim', (ad < 0.5 ? 0 : 0.35 * c1).toFixed(2));
@@ -806,41 +891,55 @@
       };
       ld.raf = requestAnimationFrame(step);
     }
-    const ldSpacing = 46;
+    const ldSpacing = 84;
     ldial.addEventListener('pointerdown', e => {
       cancelAnimationFrame(ld.raf);
-      ld.drag = { y: e.clientY, pos: ld.pos, moved: false, ly: e.clientY, lt: performance.now(), v: 0, card: e.target.closest('.lc') };
+      ld.drag = { y: e.clientX, pos: ld.pos, moved: false, ly: e.clientX, lt: performance.now(), v: 0, card: e.target.closest('.lc') };
       ldial.setPointerCapture(e.pointerId); ldial.classList.add('drag');
     });
     ldial.addEventListener('pointermove', e => {
       const g = ld.drag; if (!g) return;
-      const dy = e.clientY - g.y;
+      const dy = e.clientX - g.y;
       if (Math.abs(dy) > 5) g.moved = true;
       if (!g.moved) return;
       const now = performance.now();
-      g.v = 0.8 * g.v + 0.2 * ((e.clientY - g.ly) / Math.max(1, now - g.lt));
-      g.ly = e.clientY; g.lt = now;
+      g.v = 0.8 * g.v + 0.2 * ((e.clientX - g.ly) / Math.max(1, now - g.lt));
+      g.ly = e.clientX; g.lt = now;
       ld.pos = clampL(g.pos - dy / ldSpacing);
       ldRender(true);
     });
     const ldEnd = () => {
       const g = ld.drag; if (!g) return;
       ld.drag = null; ldial.classList.remove('drag');
-      if (g.moved) ld.target = clampL(Math.round(ld.pos + Math.max(-1, Math.min(1, -g.v * 140 / ldSpacing))));
-      else if (g.card) ld.target = +g.card.dataset.i;
+      if (g.moved) {
+        let vel = performance.now() - g.lt > 90 ? 0 : -g.v / ldSpacing; // 칸/ms
+        if (Math.abs(vel) > 0.0006) {
+          let last = performance.now();
+          const glide = () => {
+            const now = performance.now(), dt = Math.min(48, now - last); last = now;
+            ld.pos = clampL(ld.pos + vel * dt); vel *= Math.exp(-dt / 300);
+            ldRender(true);
+            if ((ld.pos <= 0 && vel < 0) || (ld.pos >= NL - 1 && vel > 0) || Math.abs(vel) < 0.0004) { ld.target = Math.round(ld.pos); ldAnimate(); return; }
+            ld.raf = requestAnimationFrame(glide);
+          };
+          cancelAnimationFrame(ld.raf); ld.raf = requestAnimationFrame(glide);
+          return;
+        }
+        ld.target = clampL(Math.round(ld.pos));
+      } else if (g.card) ld.target = +g.card.dataset.i;
       else return;
       ldAnimate();
     };
     ldial.addEventListener('pointerup', ldEnd); ldial.addEventListener('pointercancel', ldEnd);
     ldial.addEventListener('keydown', e => {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        ld.target = clampL(Math.round(ld.target) + (e.key === 'ArrowDown' ? 1 : -1)); ldAnimate();
+        ld.target = clampL(Math.round(ld.target) + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)); ldAnimate();
       }
     });
     ldial.addEventListener('wheel', e => {
       e.preventDefault();
-      ld.target = clampL(Math.round(ld.target) + (e.deltaY > 0 ? 1 : -1)); ldAnimate();
+      ld.target = clampL(Math.round(ld.target) + ((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? 1 : -1)); ldAnimate();
     }, { passive: false });
     ldRender(false);
 
@@ -943,8 +1042,21 @@
       const g = cf.drag; if (!g) return;
       cf.drag = null; wrap.classList.remove('drag');
       if (g.moved) {
-        const extra = Math.max(-1.5, Math.min(1.5, -g.v * 140 / spacing()));
-        cf.target = Math.round(cf.pos + extra);
+        // 관성: 세게 밀면 놓은 뒤에도 미끄러지다 마찰로 느려지고, 멈추면 가장 가까운 카드가 정면으로 온다 (회전목마라 끝이 없다)
+        let vel = performance.now() - g.lt > 90 ? 0 : -g.v / spacing(); // 칸/ms
+        if (Math.abs(vel) > 0.0006) {
+          let last = performance.now();
+          const glide = () => {
+            const now = performance.now(), dt = Math.min(48, now - last); last = now;
+            cf.pos += vel * dt; vel *= Math.exp(-dt / 300);
+            cfRender(true);
+            if (Math.abs(vel) < 0.0004) { cf.target = Math.round(cf.pos); cfAnimate(); return; }
+            cf.raf = requestAnimationFrame(glide);
+          };
+          cancelAnimationFrame(cf.raf); cf.raf = requestAnimationFrame(glide);
+          return;
+        }
+        cf.target = Math.round(cf.pos);
       } else if (g.card) { // 옆 카드를 탭하면 그 카드를 정면으로
         const i = cards.indexOf(g.card);
         let d = i - cf.pos; d -= NC * Math.round(d / NC);
@@ -989,7 +1101,7 @@
 
     // ---- 템포 조그셔틀: 커버플로우와 같은 방식(무한 반복은 없음, 40~208 양 끝에서 멈춤) ----
     const tdial = $('tdial'), NT = TEMPI.length;
-    tdial.innerHTML = TEMPI.map((t, i) => `<div class="tc" role="option" data-i="${i}" aria-label="${t[0]} ${t[1]}"><div class="tn">${t[0]}</div></div>`).join('');
+    tdial.innerHTML = TEMPI.map((t, i) => `<div class="tc" role="option" data-i="${i}" aria-label="${t[0]} ${t[1]}"><span class="tn">${t[0]}</span><span class="tv"><svg class="qn" viewBox="0 0 14 22" width="11" height="17" aria-label="4분음표" role="img"><ellipse cx="5" cy="17" rx="4.6" ry="3.4" transform="rotate(-20 5 17)" fill="currentColor"/><line x1="9.1" y1="16" x2="9.1" y2="2" stroke="currentColor" stroke-width="1.6"/></svg>=${t[1]}</span></div>`).join('');
     const tcs = [...tdial.querySelectorAll('.tc')];
     const td = { pos: nearestTempo(state.bpm), target: 0, raf: 0, w: 100, drag: null, barMode: false };
     td.target = td.pos;
@@ -1001,14 +1113,12 @@
       tdRender(false);
     }
     function tdRender(user) {
-      const w = td.w, front = Math.round(clampT(td.pos));
+      const front = Math.round(clampT(td.pos));
       tcs.forEach((el, i) => {
-        const d = i - td.pos, ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
-        const x = ad <= 1 ? d * w * 0.8 : sg * (w * 0.8 + (ad - 1) * w * 0.34);
-        el.style.transform = `translateX(${x.toFixed(1)}px) translateZ(${(-c1 * 70).toFixed(1)}px) rotateY(${(-Math.max(-1, Math.min(1, d)) * 55).toFixed(1)}deg) scale(${(1 - 0.18 * c1).toFixed(3)})`;
+        const d = i - td.pos, ad = Math.abs(d);
+        el.style.transform = `translateY(${(d * 32).toFixed(1)}px) scale(${(ad < 1 ? 1.12 - 0.12 * ad : 1 - 0.06 * Math.min(ad - 1, 2)).toFixed(3)})`;
         el.style.zIndex = String(100 - Math.round(ad * 10));
-        el.style.opacity = ad <= 2.5 ? '1' : String(Math.max(0, 3.5 - ad));
-        el.style.setProperty('--dim', (ad < 0.5 ? 0 : 0.35 * c1).toFixed(2));
+        el.style.opacity = ad <= 0.5 ? '1' : String(Math.max(0, 0.62 - 0.2 * (ad - 0.5)).toFixed(2));
         el.classList.toggle('front', i === front);
         el.setAttribute('aria-selected', String(i === front));
       });
@@ -1033,7 +1143,7 @@
       };
       td.raf = requestAnimationFrame(step);
     }
-    const tdSpacing = () => td.w * 0.5;
+    const tdSpacing = () => 32;
     // 진행 막대를 직접 움직이면 템포가 바로 바뀌고, 가장 가까운 빠르기말 카드가 정면으로 온다
     const tbw = $('tbarw');
     const posOf = v => { let i = 0; while (i < NT - 2 && v >= TEMPI[i + 1][1]) i++; return i + (v - TEMPI[i][1]) / (TEMPI[i + 1][1] - TEMPI[i][1]); };
@@ -1053,39 +1163,57 @@
     tdial.addEventListener('pointerdown', e => {
       td.barMode = false;
       cancelAnimationFrame(td.raf);
-      td.drag = { x: e.clientX, pos: td.pos, moved: false, lx: e.clientX, lt: performance.now(), v: 0, card: e.target.closest('.tc') };
+      td.drag = { x: e.clientY, pos: td.pos, moved: false, lx: e.clientY, lt: performance.now(), v: 0, card: e.target.closest('.tc') };
       tdial.setPointerCapture(e.pointerId); tdial.classList.add('drag');
     });
     tdial.addEventListener('pointermove', e => {
       const g = td.drag; if (!g) return;
-      const dx = e.clientX - g.x;
+      const dx = e.clientY - g.x;
       if (Math.abs(dx) > 5) g.moved = true;
       if (!g.moved) return;
       const now = performance.now();
-      g.v = 0.8 * g.v + 0.2 * ((e.clientX - g.lx) / Math.max(1, now - g.lt));
-      g.lx = e.clientX; g.lt = now;
+      g.v = 0.8 * g.v + 0.2 * ((e.clientY - g.lx) / Math.max(1, now - g.lt));
+      g.lx = e.clientY; g.lt = now;
       td.pos = clampT(g.pos - dx / tdSpacing());
       tdRender(true);
     });
     const tdEnd = () => {
       const g = td.drag; if (!g) return;
       td.drag = null; tdial.classList.remove('drag');
-      if (g.moved) td.target = clampT(Math.round(td.pos + Math.max(-2, Math.min(2, -g.v * 140 / tdSpacing()))));
+      if (g.moved) {
+        // 관성: 놓는 순간의 속도로 계속 미끄러지다 마찰로 느려지고, 멈추면 가장 가까운 항목에 맞춘다
+        let vel = performance.now() - g.lt > 90 ? 0 : -g.v / tdSpacing(); // 칸/ms (놓기 직전에 멈췄으면 관성 없음)
+        if (Math.abs(vel) > 0.0006) {
+          let last = performance.now();
+          const glide = () => {
+            const now = performance.now(), dt = Math.min(48, now - last); last = now;
+            td.pos = clampT(td.pos + vel * dt);
+            vel *= Math.exp(-dt / 300);
+            tdRender(true);
+            if ((td.pos <= 0 && vel < 0) || (td.pos >= NT - 1 && vel > 0) || Math.abs(vel) < 0.0004) {
+              td.target = Math.round(td.pos); tdAnimate(); return;
+            }
+            td.raf = requestAnimationFrame(glide);
+          };
+          cancelAnimationFrame(td.raf); td.raf = requestAnimationFrame(glide);
+          return;
+        }
+        td.target = clampT(Math.round(td.pos));
+      }
       else if (g.card) td.target = +g.card.dataset.i;
       else return;
       tdAnimate();
     };
     tdial.addEventListener('pointerup', tdEnd); tdial.addEventListener('pointercancel', tdEnd);
     tdial.addEventListener('keydown', e => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
         e.preventDefault(); td.barMode = false;
-        td.target = clampT(Math.round(td.target) + (e.key === 'ArrowRight' ? 1 : -1)); tdAnimate();
+        td.target = clampT(Math.round(td.target) + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)); tdAnimate();
       }
     });
     tdial.addEventListener('wheel', e => {
-      if (Math.abs(e.deltaX) < Math.abs(e.deltaY)) return;
       e.preventDefault(); td.barMode = false;
-      td.pos = clampT(td.pos + e.deltaX / (tdSpacing() * 2)); td.target = Math.round(td.pos); tdRender(true); tdAnimate();
+      td.pos = clampT(td.pos + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / (tdSpacing() * 2)); td.target = Math.round(td.pos); tdRender(true); tdAnimate();
     }, { passive: false });
     if (window.ResizeObserver) new ResizeObserver(tdLayout).observe(tdial); else window.addEventListener('resize', tdLayout);
     tdLayout();
