@@ -1451,6 +1451,7 @@
   }
   // 한 곡에서는 최대 4마디만 가져온다: 서로 다른 네 곡에서 4마디씩 이어 붙여 16마디를 만든다 (박 수가 같아야 한다). 곡이 모자란 조합에서만 한 곡 8마디(2조각), 12마디(3조각)까지 늘린다
   const SEG = 4, NSEG = BARS / SEG;
+  const KW_SPREADS = [20, 30, 1e9];
   function templateStyled(key, rng, styleId, tplIdx) {
     const pool = kwPool(key, styleId);
     if (!pool) return null;
@@ -1470,16 +1471,18 @@
     else {
       const memo = styleId + key.mode + T;
       // 한 곡당 조각 수 상한: 처음엔 1(=4마디). 서로 다른 곡이 모자란 조합(얇은 풀)에서만 2(=8마디), 3(=12마디)로 늘린다
-      for (let maxPer = 1; maxPer <= 3 && !ids; maxPer++) {
+      // 이어 붙이는 조각들의 원곡 템포 차이는 20 이내로 맞춘다(곡마다 속도가 달라 분위기가 어색해지지 않게). 조건에 맞는 조합이 없을 때만 30, 그다음 제한 없음으로 넓힌다
+      const bpOf = i => pool[i].bpm || 96;
+      for (let spread = 0; spread < KW_SPREADS.length && !ids; spread++) for (let maxPer = 1; maxPer <= 3 && !ids; maxPer++) {
         for (let tries = 0; tries < 40 && !ids; tries++) {
           const cnt = {}, picked = [], pick = [];
-          let meter = null, fail = false;
+          let meter = null, fail = false, bmin = 1e9, bmax = -1e9;
           for (let si = 0; si < NSEG && !fail; si++) {
-            const okBase = i => (cnt[pool[i].f] || 0) < maxPer && !picked.some(j => pool[j].f === pool[i].f && Math.abs(pool[j].s - pool[i].s) < SEG) && (meter === null || KW_METERS[pool[i].m].N === meter);
+            const okBase = i => Math.max(bmax, bpOf(i)) - Math.min(bmin, bpOf(i)) <= KW_SPREADS[spread] && (cnt[pool[i].f] || 0) < maxPer && !picked.some(j => pool[j].f === pool[i].f && Math.abs(pool[j].s - pool[i].s) < SEG) && (meter === null || KW_METERS[pool[i].m].N === meter);
             let ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && segOk(pool[i], si, tries < 20));
             if (ix < 0) ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && segOk(pool[i], si, false));
             if (ix < 0) { fail = true; break; }
-            cnt[pool[ix].f] = (cnt[pool[ix].f] || 0) + 1; picked.push(ix); meter = KW_METERS[pool[ix].m].N; pick.push(ix);
+            cnt[pool[ix].f] = (cnt[pool[ix].f] || 0) + 1; picked.push(ix); bmin = Math.min(bmin, bpOf(ix)); bmax = Math.max(bmax, bpOf(ix)); meter = KW_METERS[pool[ix].m].N; pick.push(ix);
           }
           if (!fail) ids = pick;
         }
@@ -1525,7 +1528,7 @@
       return out;
     });
     const refText = ws.map((w, si) => kwLabel(w.f) + ' ' + (w.s + os[si] + 1) + '~' + (w.s + os[si] + (si === NSEG - 1 ? SEG - 1 : SEG)) + '마디').join(' + ');
-    return { key, level: 7, style: styleId, beats: N, meter: A.m, tsTop: mt.top, tsBot: mt.bot, comp: !!mt.comp, clicks: mt.clicks, sig: keySignature(key), bars, tpl: ids, ref: { file: A.f, from: A.s + os[0] + 1, text: refText, segs: ws.map((w, si) => ({ bar: si * SEG, title: kwTitle(w.f) })) }, bpm: kwTempo({ bpm: Math.round(ws.reduce((s, w) => s + (w.bpm || 96), 0) / ws.length) }, bars) };
+    return { key, level: 7, style: styleId, beats: N, meter: A.m, tsTop: mt.top, tsBot: mt.bot, comp: !!mt.comp, clicks: mt.clicks, sig: keySignature(key), bars, tpl: ids, ref: { file: A.f, from: A.s + os[0] + 1, text: refText, segs: ws.map((w, si) => ({ bar: si * SEG, title: kwTitle(w.f), bpm: w.bpm || 96 })) }, bpm: kwTempo({ bpm: Math.round(ws.reduce((s, w) => s + (w.bpm || 96), 0) / ws.length) }, bars) };
   }
   function generateStyled(key, rng, styleId, givenProg) {
     const gp = Array.isArray(givenProg) ? { degs: givenProg } : (givenProg || {});

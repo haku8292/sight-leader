@@ -500,7 +500,11 @@
       layout.lastSys = si;
       const sheet = $('sheet');
       const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      sheet.scrollTo({ top: Math.max(0, pad + si * sysH - 70), behavior: reduce ? 'auto' : 'smooth' });
+      const to = Math.max(0, pad + si * sysH - 70);
+      const vt = sheet.scrollTop, vb = vt + sheet.clientHeight, st0 = pad + si * sysH;
+      if (st0 >= vt && st0 + sysH <= vb) return; // 지금 줄이 이미 화면에 다 보이면 악보를 움직이지 않는다 (재생을 눌렀다고 위로 밀려 올라가지 않게)
+      layout.scrollTo = { top: to, until: performance.now() + 900 }; // 부드럽게 올라가는 중에 손을 대면 브라우저가 그 자리에서 멈춰 버린다 → 아래에서 목표까지 마저 보낸다
+      sheet.scrollTo({ top: to, behavior: reduce ? 'auto' : 'smooth' });
     }
   }
 
@@ -712,7 +716,28 @@
   document.addEventListener('touchend', onRelease, { capture: true, passive: true });
   document.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
   // 페이지 넘길 때 소리는 작곡가 커버플로우에서 사진을 옮길 때의 소리와 같다
-  function pageSound() { try { reviveAudio(); } catch (e) { return; } tickSound('lp'); }
+  // 페이지 넘김 소리: 종이 끝이 튕기는 듯한 "파라락" (후보 4번)
+  const pgSnd = { ctx: null, buf: null, last: 0, tries: 0 };
+  function pageSound() {
+    try { reviveAudio(); } catch (e) { return; }
+    const ctx = audio.ctx;
+    if (!ctx || !audio.master) return;
+    if (ctx.state !== 'running') { if (ctx.state === 'suspended' && pgSnd.tries++ < 3) ctx.resume().then(() => setTimeout(pageSound, 30)).catch(() => {}); return; }
+    if (ctx.currentTime < 0.09) { if (pgSnd.tries++ < 3) setTimeout(pageSound, 100); return; } // 막 켜진 소리는 볼륨이 올라가는 중
+    pgSnd.tries = 0;
+    const nowMs = performance.now(); if (nowMs - pgSnd.last < 80) return; pgSnd.last = nowMs;
+    if (pgSnd.ctx !== ctx) { const n = Math.floor(ctx.sampleRate * 0.8), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; pgSnd.buf = b; pgSnd.ctx = ctx; }
+    const nz = (t, dur, f0, f1, q, peak, att) => {
+      const s = ctx.createBufferSource(); s.buffer = pgSnd.buf;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q;
+      bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + att); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(bp); bp.connect(g); g.connect(audio.master); s.start(t, Math.random() * 0.5, dur + 0.02);
+    };
+    const t = ctx.currentTime + 0.02;
+    for (let i = 0; i < 5; i++) { const f = 2400 + Math.random() * 2500; nz(t + i * 0.028 + Math.random() * 0.01, 0.05, f, f, 1.3, 0.2 - i * 0.02, 0.004); }
+    nz(t, 0.25, 2000, 5000, 0.8, 0.2, 0.06);
+  }
   function armTick(el) { // 손가락을 댄 순간(제스처)에 소리를 켠다. 재생 중이던 곡은 설정을 바꾸면 어차피 새 곡이 되므로 정리한다
     // 손가락 터치는 '탭'이 있기 전에는 소리를 만들지 않는다: 그 전에 만든 소리는 기기가 잠가 두는 경우가 있다 (마우스는 누르는 순간부터 된다)
     el.addEventListener('pointerdown', e => { if (play.on) stopPlay(false); if (e.pointerType === 'mouse' || userActive()) reviveAudio(); }, { capture: true });
@@ -885,6 +910,12 @@
   // 1번 = 재생 / 일시정지 / 이어서 재생, 2번 = 새 악보. 센서를 못 쓰면 악보의 빈 곳을 톡 치는 것으로 대신한다
   const KNOCK_MIN = 2.2, KNOCK_RATIO = 4, KNOCK_GAP = 110, KNOCK_WAIT = 450;
   const knock = { ok: false, lp: null, noise: 0, last: 0, count: 0, hitAt: -1e9, asked: false };
+  (function () { // 재생 중 화면을 누르면 진행 중이던 부드러운 스크롤이 멈추는 것을 막는다: 누르는 동안 멈춘 만큼 목표 위치까지 마저 이동
+    const sh = $('sheet'); if (!sh) return;
+    const fin = () => { const s = layout && layout.scrollTo; if (s && play.on && performance.now() < s.until + 600 && Math.abs(sh.scrollTop - s.top) > 2) sh.scrollTo({ top: s.top, behavior: 'smooth' }); };
+    sh.addEventListener('pointerup', () => setTimeout(fin, 30), { passive: true });
+    sh.addEventListener('touchend', () => setTimeout(fin, 30), { passive: true });
+  })();
   function knockAct(n) {
     if (n === 1) { if (play.paused) resumePlay(); else if (play.on) pausePlay(); else startPlay(); }
     else if (n === 2) { if (play.on) stopPlay(false); } // 정지: 빨간 진행 바가 첫 마디로 돌아간다
@@ -924,25 +955,14 @@
   }
 
   // ---- 페이지 터너 ----
-  // 가장자리(오른쪽 띠): 세로 접힘선이 손가락을 따라가며 넘어간다.
   // 오른쪽 위 모서리: 잡은 모서리와 손가락 위치의 수직이등분선이 접힘선이 되어 대각선으로 접혀 넘어간다.
   function initPageTurn() {
     const sheet = $('sheet'), stage = sheet.parentElement;
     const mkEl = (id) => { const d = document.createElement('div'); d.id = id; d.setAttribute('aria-hidden', 'true'); stage.appendChild(d); return d; };
-    const edge = mkEl('pgEdge'), corner = mkEl('pgCorner');
+    const corner = mkEl('pgCorner');
     let t = null;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     function mk(cls, parent) { const d = document.createElement('div'); d.className = cls; parent.appendChild(d); return d; }
-    // ----- 세로 접힘 (가장자리) -----
-    function paintEdge() {
-      const W = t.W, F = clamp(W + t.dx, 0, W); // 접히는 선(F)이 손가락을 따라간다
-      t.front.style.clipPath = 'inset(0 ' + (W - F) + 'px 0 0)';
-      t.flap.style.transform = 'translate3d(' + (2 * F) + 'px,0,0) scaleX(-1)';
-      t.flapIn.style.clipPath = 'inset(0 0 0 ' + F + 'px)';
-      t.back.style.left = F + 'px';
-      t.fold.style.left = F + 'px';
-      t.fold.style.opacity = (0.15 + 0.85 * clamp((W - F) / (W * 0.5), 0, 1)).toFixed(2);
-    }
     // ----- 대각선 접힘 (오른쪽 위 모서리) -----
     function paintCorner() {
       const W = t.W, H = t.H, P = t.P, dx = P.x - W, dy = P.y, L = Math.hypot(dx, dy);
@@ -961,21 +981,191 @@
       const deg = (ang * 180 / Math.PI).toFixed(2);
       const shade = (c0, c1, c2, w) => 'linear-gradient(' + deg + 'deg, rgba(' + c0 + ') ' + s0.toFixed(1) + 'px, rgba(' + c1 + ') ' + (s0 + w * 0.3).toFixed(1) + 'px, rgba(' + c2 + ') ' + (s0 + w).toFixed(1) + 'px)';
       t.back.style.clipPath = neg;
-      t.back.style.background = shade('70,44,16,.34', '70,44,16,.12', '70,44,16,0', 90) + ', rgba(238,228,206,.80)';
-      t.fold.style.clipPath = neg;
-      t.fold.style.background = shade('30,16,4,.42', '30,16,4,.14', '30,16,4,0', 80);
-      t.fold.style.opacity = (0.2 + 0.8 * clamp(L / (W * 0.5), 0, 1)).toFixed(2);
+      t.noteBox.style.clipPath = neg;
     }
-    const paint = () => { if (t && t.page) (t.mode === 'corner' ? paintCorner : paintEdge)(); };
+    const paint = () => { if (t && t.page) paintCorner(); };
+    // 페이지를 넘길 때 뒷면에 보이는 연습 격언 (두 줄, 반말체). 넘길 때마다 무작위로, 바로 앞에 나온 것은 피한다
+    const PG_NOTES = [
+      ["연습은 모든 강사 중", "최고의 스승이다"],
+      ["천천히 치면", "결국 빨라진다"],
+      ["하루 십 분이", "내일의 손을 만든다"],
+      ["틀린 곳에서", "연습이 시작된다"],
+      ["느린 연습이", "가장 빠른 길이다"],
+      ["어제의 반복이", "오늘의 자유가 된다"],
+      ["손은 반복을", "기억한다"],
+      ["완벽함보다", "꾸준함이 이긴다"],
+      ["어려운 마디는", "잘게 쪼개면 쉽다"],
+      ["틀려도 멈추지 말고", "끝까지 읽어라"],
+      ["눈이 먼저 가고", "손이 따라간다"],
+      ["쉼표도 음악이니", "서두르지 마라"],
+      ["매일 조금씩 친 손이", "결국 멀리 간다"],
+      ["급할수록", "천천히 친다"],
+      ["재능은 씨앗이고", "연습은 물이다"],
+      ["반복은 지루하고", "결과는 달콤하다"],
+      ["천 번의 반복이", "한 번의 감각이 된다"],
+      ["작은 습관이", "큰 실력을 만든다"],
+      ["실수는 실력이", "자라는 소리다"],
+      ["못하는 자리가", "성장하는 자리다"],
+      ["느려도 멈추지 않으면", "도착한다"],
+      ["하루를 건너뛰면", "두 배로 멀어진다"],
+      ["오늘 할 연습은", "오늘 끝낸다"],
+      ["꾸준함은", "재능을 이긴다"],
+      ["쉬운 길에는", "성장이 없다"],
+      ["어려운 만큼", "단단해진다"],
+      ["기본이 흔들리면", "응용도 흔들린다"],
+      ["기초는 지루하지만", "가장 오래 간다"],
+      ["느리게 익힌 것은", "오래 남는다"],
+      ["빠르게 배운 것은", "빨리 잊는다"],
+      ["한 가지를 깊게 파면", "길이 열린다"],
+      ["연습은 배신하지 않고", "한 만큼 돌려준다"],
+      ["잘하는 사람도", "처음엔 서툴렀다"],
+      ["서툰 시간이 쌓여", "능숙함이 된다"],
+      ["오늘의 실수는", "내일의 요령이다"],
+      ["안 되는 날에도", "앉는 사람이 이긴다"],
+      ["싫은 날의 연습이", "진짜 연습이다"],
+      ["기분보다", "습관이 앞선다"],
+      ["의욕은 흔들려도", "습관은 남는다"],
+      ["몸이 기억할 때까지", "반복한다"],
+      ["머리로 알고", "몸으로 익힌다"],
+      ["아는 것과 하는 것은", "연습으로 이어진다"],
+      ["한 마디를 제대로", "열 번 친다"],
+      ["빠르기 전에", "정확해야 한다"],
+      ["정확함이 쌓이면", "속도는 따라온다"],
+      ["소리를 듣는 귀가", "손보다 앞선다"],
+      ["귀를 열면", "손이 달라진다"],
+      ["쉬는 것도", "연습의 일부다"],
+      ["잘 쉬어야", "잘 늘어난다"],
+      ["졸린 연습은", "습관만 망친다"],
+      ["짧아도 집중하면", "충분하다"],
+      ["오래보다", "깊게 한다"],
+      ["시간보다", "집중이 중요하다"],
+      ["목표 없는 반복은", "제자리걸음이다"],
+      ["작게 나누면", "산도 오를 수 있다"],
+      ["한 계단씩 오르면", "언젠가 정상이다"],
+      ["어느새 쌓인 하루가", "실력이 된다"],
+      ["처음의 서툼을", "부끄러워 마라"],
+      ["비교는 어제의 나와", "하는 것이다"],
+      ["남의 속도가 아닌", "내 속도로 간다"],
+      ["늦었다고 느낄 때가", "가장 빠른 때다"],
+      ["시작하지 않으면", "영원히 못한다"],
+      ["지금 한 번 더", "해 보는 것이다"],
+      ["포기하는 순간", "연습은 끝난다"],
+      ["다시 하면", "처음보다 낫다"],
+      ["틀린 곳만", "골라서 반복한다"],
+      ["잘되는 곳은 넘기고", "약한 곳을 친다"],
+      ["못하는 것을 마주해야", "늘어난다"],
+      ["편안한 자리에선", "아무것도 안 자란다"],
+      ["어려워 보여도", "한 마디씩이다"],
+      ["산은 한 걸음씩", "넘는다"],
+      ["큰 곡도", "한 마디에서 시작한다"],
+      ["한 음이 모여", "한 곡이 된다"],
+      ["한 줄 한 줄 읽으면", "악보도 길이 된다"],
+      ["넓게 읽는 눈이", "손을 이끈다"],
+      ["앞을 읽는 눈이", "연주를 만든다"],
+      ["눈은 한 마디 앞서고", "손은 지금을 친다"],
+      ["멈추지 않는 박자가", "음악을 살린다"],
+      ["박자는 약속이고", "음악은 자유다"],
+      ["느린 템포에서", "진짜 실력이 드러난다"],
+      ["메트로놈은", "정직한 친구다"],
+      ["박을 지키는 손이", "음악을 지킨다"],
+      ["틀린 음보다", "끊긴 박이 더 아프다"],
+      ["쉬운 곡도", "정성껏 치면 음악이다"],
+      ["어려운 곡도", "천천히 치면 보인다"],
+      ["어려운 곡은", "쉬운 마디의 모임이다"],
+      ["연주는 연습의", "거울이다"],
+      ["무대는 연습한 만큼만", "보여 준다"],
+      ["연습실의 땀이", "무대의 여유다"],
+      ["조용한 연습이", "화려한 무대를 만든다"],
+      ["보이지 않는 시간이", "보이는 실력이다"],
+      ["빛나는 순간 뒤에는", "수많은 반복이 있다"],
+      ["잘하는 비결은", "매일 하는 것이다"],
+      ["비결이 없다는 것이", "비결이다"],
+      ["하루 한 걸음이", "일 년의 거리다"],
+      ["매일의 오늘이 모여", "한 해가 된다"],
+      ["작심삼일도", "백 번 하면 습관이다"],
+      ["오늘도 앉았다면", "이미 이긴 것이다"],
+      ["앉는 것이", "절반이다"],
+      ["펼치는 순간", "시작이 된다"],
+      ["시작한 사람에게", "길이 열린다"],
+      ["처음부터 잘하려", "하지 마라"],
+      ["잘하려 하기 전에", "먼저 해 본다"],
+      ["완벽을 기다리면", "아무것도 못 한다"],
+      ["일단 하고", "고쳐 나간다"],
+      ["고치면서", "배운다"],
+      ["틀리며 배운 것은", "잊히지 않는다"],
+      ["실패는 연습의", "다른 이름이다"],
+      ["넘어진 만큼", "단단해진다"],
+      ["넘어져도", "다시 치면 된다"],
+      ["한 번 더 치면", "한 번 더 는다"],
+      ["열 번 틀리면", "열 가지를 배운다"],
+      ["쉬운 것부터", "확실하게 한다"],
+      ["확실하게 아는 것이", "가장 빠르다"],
+      ["어설프게 아는 것은", "모르는 것과 같다"],
+      ["약한 곳을 찾는 것이", "공부의 절반이다"],
+      ["모르는 것은", "부끄럽지 않다"],
+      ["묻는 사람이", "빨리 자란다"],
+      ["따라 해 보면", "길이 보인다"],
+      ["흉내 내다 보면", "내 것이 생긴다"],
+      ["보는 것보다", "해 보는 것이 빠르다"],
+      ["읽기만 해서는", "손이 모른다"],
+      ["손으로 익힌 것이", "내 것이다"],
+      ["글도 소리도", "써 봐야 는다"],
+      ["말은 입을 열어야", "는다"],
+      ["외국어는", "매일의 입이 만든다"],
+      ["한 문장씩 매일", "쌓으면 유창해진다"],
+      ["단어는 반복으로", "내 것이 된다"],
+      ["달리기는", "달려야 는다"],
+      ["운동은 한 번에", "몰아서 되지 않는다"],
+      ["근육은 쉬는 동안", "자란다"],
+      ["자세가 먼저고", "힘은 나중이다"],
+      ["기본 자세가", "오래 간다"],
+      ["느려도 바른 동작이", "빠른 실수를 이긴다"],
+      ["숨을 고르고", "다시 시작한다"],
+      ["호흡이 안정되면", "손도 안정된다"],
+      ["긴장은 연습으로", "풀린다"],
+      ["떨림은 준비의", "다른 이름이다"],
+      ["준비한 만큼", "떨림은 줄어든다"],
+      ["많이 해 본 사람은", "덜 떨린다"],
+      ["익숙함이", "자신감을 만든다"],
+      ["자신감은 반복에서", "나온다"],
+      ["믿음은 연습에서", "자란다"],
+      ["스스로 정한 약속을", "지키는 것이 연습이다"],
+      ["나와의 약속이", "실력의 시작이다"],
+      ["오늘의 나는", "어제의 반복이다"],
+      ["내일의 나는", "오늘의 반복이 된다"],
+      ["지금의 반복이", "미래의 습관이다"],
+      ["쌓인 시간은", "배신하지 않는다"],
+      ["시간은 반복하는", "사람의 편이다"],
+      ["오래 하는 사람이", "결국 잘한다"],
+      ["오래 남는 사람이", "이긴다"],
+      ["끝까지 간 사람이", "길을 안다"],
+      ["조금 늘면", "조금 즐거워진다"],
+      ["즐기면", "오래 한다"],
+      ["오래 하면", "잘하게 된다"],
+      ["잘하면", "더 즐겁다"],
+      ["기도보다 연습이", "더 나은 결과를 가져온다"],
+      ["연습하지 않는 날은", "점점 더 나빠지는 날이다"],
+      ["연습의 목표는 항상 초심자의", "마음을 유지하는 것이다"],
+      ["연습하지 않으면", "이길 자격이 없다"],
+      ["연습이", "주인을 만든다"],
+      ["연습은 근육에", "두뇌를 넣는다"],
+      ["한 번도 이긴 적이 없는", "것처럼 연습하라"]
+    ];
+    let pgNoteLast = -1;
+    try { document.fonts && document.fonts.load('40px "Nanum Pen Script"', PG_NOTES.map(n => n.join('')).join('')); } catch (_) { /* 무시 */ }
     function begin() {
       const W = sheet.clientWidth, H = sheet.clientHeight, st = sheet.scrollTop;
       const cl = () => { const c = sheet.cloneNode(true); c.removeAttribute('id'); c.classList.remove('kn'); c.classList.add('pgc'); return c; }; // svg의 id는 남긴다: #score 글자 스타일이 그대로 적용되도록
       const wrap = mk('pgwrap', stage);
-      if (t.mode === 'corner') wrap.classList.add('cn');
+      wrap.classList.add('cn');
       t.fold = mk('pgfold', wrap);
       t.front = cl(); wrap.appendChild(t.front);
       t.flap = mk('pgflap', wrap); t.flapIn = cl(); t.flap.appendChild(t.flapIn);
       t.back = mk('pgback', t.flap);
+      t.noteBox = mk('pgnotes', t.flap); t.note = mk('pgnote', t.noteBox); // 젖혀진 종이 뒷면의 낙서 (글씨는 거울처럼 뒤집히지 않게 바로 세운다)
+      t.note.style.transform = 'translate(' + (W - 80).toFixed(1) + 'px,' + 90 + 'px) scaleX(-1) rotate(128deg) translate(-50%,-50%)'; // 종이 뒷면 한 곳에 고정: 종이와 함께 움직인다
+      let ni; do { ni = Math.floor(Math.random() * PG_NOTES.length); } while (ni === pgNoteLast && PG_NOTES.length > 1); pgNoteLast = ni;
+      t.note.innerHTML = PG_NOTES[ni].map(s => '<span>' + s + '</span>').join('<br>'); t.note.style.fontSize = Math.round(clamp(W * 0.07, 20, 40) * Math.min(1, 10 / Math.max(...PG_NOTES[ni].map(l => l.length)))) + 'px';
       t.front.scrollTop = st; t.flapIn.scrollTop = st;
       t.saved = { piece: state.piece, prog: state.prog, progSig: state.progSig, bpm: state.bpm, tempoSig: state.tempoSig, genSig, top: st };
       t.page = wrap; t.W = W; t.H = H;
@@ -986,13 +1176,12 @@
     function finish(done) {
       if (!t) return;
       const page = t.page, s = t.saved, W = t.W, t0 = performance.now(), dur = done ? 240 : 190, cur = t;
-      const fromDx = t.dx, fromP = t.P ? { x: t.P.x, y: t.P.y } : null;
-      const toP = done ? { x: -2 * W, y: (fromP ? fromP.y : 0) * 0.5 } : { x: W, y: 0 };
+      const fromP = { x: t.P.x, y: t.P.y };
+      const toP = done ? { x: -2 * W, y: fromP.y * 0.5 } : { x: W, y: 0 };
       t.anim = true; pageSound();
       (function step(now) {
         const k = clamp((now - t0) / dur, 0, 1), e = 1 - Math.pow(1 - k, 3);
-        if (cur.mode === 'corner') cur.P = { x: fromP.x + (toP.x - fromP.x) * e, y: fromP.y + (toP.y - fromP.y) * e };
-        else cur.dx = fromDx + ((done ? -W : 0) - fromDx) * e;
+        cur.P = { x: fromP.x + (toP.x - fromP.x) * e, y: fromP.y + (toP.y - fromP.y) * e };
         paint();
         if (k < 1) return requestAnimationFrame(step);
         page.remove();
@@ -1015,28 +1204,24 @@
       el.addEventListener('pointermove', e => {
         if (!t || t.anim || t.mode !== mode || e.pointerId !== t.id) return;
         const n = performance.now(); t.vx = (t.lx - e.clientX) / Math.max(1, n - t.lt); t.lx = e.clientX; t.lt = n;
-        if (mode === 'corner') {
-          const ddx = Math.min(0, e.clientX - t.x0), ddy = Math.max(0, e.clientY - t.y0); // 잡은 모서리를 왼쪽·아래로만 끈다
-          if (!t.page) { if (Math.hypot(ddx, ddy) < 8) return; begin(); }
-          t.P = { x: sheet.clientWidth + ddx, y: ddy }; t.dx = ddx; paint();
-        } else {
-          const dx = Math.min(0, e.clientX - t.x0);
-          if (!t.page) { if (dx > -6) return; begin(); }
-          t.dx = dx; paint();
-        }
+        const ddx = Math.min(0, e.clientX - t.x0), ddy = Math.max(0, e.clientY - t.y0); // 잡은 모서리를 왼쪽·아래로만 끈다
+        if (!t.page) { if (Math.hypot(ddx, ddy) < 8) return; begin(); }
+        t.P = { x: sheet.clientWidth + ddx, y: ddy }; t.dx = ddx; paint();
       });
       const up = e => {
         if (!t || t.anim || t.mode !== mode || e.pointerId !== t.id) return;
-        if (!t.page) { t = null; return; }
-        if (mode === 'corner') {
-          const L = Math.hypot(t.P.x - t.W, t.P.y);
-          finish(L > t.W * 0.32 || (e.type === 'pointerup' && L > t.W * 0.12 && t.vx > 0.6));
-        } else finish(t.dx < -t.W * 0.28 || (e.type === 'pointerup' && t.dx < -t.W * 0.12 && t.vx > 0.6));
+        if (!t.page) { // 끌지 않고 뗀 것 = 탭: 영역이 커서 가린 아래 요소(제목 글자 등)에 눌림을 그대로 넘겨 준다
+          const x = e.clientX, y = e.clientY; t = null;
+          if (e.type === 'pointerup') { el.style.pointerEvents = 'none'; const under = document.elementFromPoint(x, y); el.style.pointerEvents = ''; if (under) under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })); }
+          return;
+        }
+        const L = Math.hypot(t.P.x - t.W, t.P.y);
+        finish(L > t.W * 0.32 || (e.type === 'pointerup' && L > t.W * 0.12 && t.vx > 0.6));
       };
       el.addEventListener('pointerup', up);
       el.addEventListener('pointercancel', up);
     }
-    bind(edge, 'edge'); bind(corner, 'corner');
+    bind(corner, 'corner');
   }
   // 센서가 없을 때: 악보의 빈 곳 톡이 노크를 대신한다
   function tapKnock() { if (!knock.ok) knockHit(); }
