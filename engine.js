@@ -23,10 +23,10 @@
 
   // 화면에 보이는 4단계. eng는 내부 생성 규칙 번호(1~6: 3/4 기본 패턴, 7: 작곡가 스타일).
   const LEVELS = [
-    { id: 1, name: 'Beginner', eng: 2, desc: '오른손 화음 + 한 음, 왼손 화음' },
-    { id: 2, name: 'Reader', eng: 4, desc: '오른손 4분음표 선율, 왼손 왈츠 반주' },
-    { id: 3, name: 'Player', eng: 6, desc: '오른손 8분음표, 왼손 8분음표 분산화음' },
-    { id: 4, name: 'Virtuoso', eng: 7, desc: '각 작곡가의 코드진행, 연주 테크닉 및 다양한 박자', special: true }
+    { id: 1, name: 'Beginner', eng: 2, desc: '오른손 화음 + 한 음 / 왼손 화음' },
+    { id: 2, name: 'Reader', eng: 4, desc: '오른손 4분음표 선율 / 왼손 왈츠 반주' },
+    { id: 3, name: 'Player', eng: 6, desc: '오른손 8분음표 / 왼손 8분음표 분산화음' },
+    { id: 4, name: 'Virtuoso', eng: 7, desc: '각 작곡가의 코드진행 / 연주 테크닉 및 다양한 박자', special: true }
   ];
 
   function accToAlter(a) { return a === 'sharp' ? 1 : a === 'flat' ? -1 : 0; }
@@ -155,6 +155,7 @@
     beethoven: { name: '베토벤', table: 'bee', anchors: ANCHORS_FREE, bias: {} },
     schubert: { name: '슈베르트', table: 'sch', anchors: ANCHORS_FREE, bias: {} },
     chopin: { name: '쇼팽', table: 'cho', anchors: ANCHORS_FREE, bias: {} },
+    liszt: { name: '리스트', table: 'cho', anchors: ANCHORS_FREE, bias: {} },  // 리스트 곡 풀(keywin.js)을 쓰고, 풀에서 못 만들 때만 쇼팽 생성기로 대신한다
     evans: { name: '빌 에반스', bias: { '1>4': 6, '4>0': 3, '2>5': 5, '5>1': 5, '0>2': 3, '0>5': 2, '0>3': 0.4, '3>4': 0.4, '0>4': 0.2, '5>3': 0.4 }, add: { major: { 0: [[2, 3]] }, minor: { 0: [[2, 2]] } } }
   };
 
@@ -364,7 +365,7 @@
     if (third === 3 && fifth === 7) return root + 'm' + (sev === null ? '' : sev === 11 ? '(maj7)' : '7');
     return root + (sev === null ? 'dim' : sev === 10 ? 'm7♭5' : 'dim7');
   }
-  const STYLE_SEV = { bach: [], mozart: [4], beethoven: [4], schubert: [], chopin: [], evans: [0, 1, 2, 3, 4, 5] };
+  const STYLE_SEV = { bach: [], mozart: [4], beethoven: [4], schubert: [], chopin: [], liszt: [], evans: [0, 1, 2, 3, 4, 5] };
 
   // ---- 레벨 7: 작곡가 스타일 -----------------------------------------------
   // 3화음과 단순한 리듬을 벗어나, 작곡가별 대표적인 반주형·리듬·장식음을 흉내 낸다.
@@ -1323,7 +1324,7 @@
     return { rh, lh };
   }
 
-  const STYLE_BAR = { bach: barBach, mozart: barMozart, beethoven: barBeethoven, schubert: barSchubert, chopin: barChopin, evans: barEvans };
+  const STYLE_BAR = { bach: barBach, mozart: barMozart, beethoven: barBeethoven, schubert: barSchubert, chopin: barChopin, liszt: barChopin, evans: barEvans };
 
 
   // ---- 같은 조성의 실제 곡(MIDI)에서 뽑은 16마디 구간으로 마에스트로 만들기 ----------------
@@ -1377,8 +1378,10 @@
       [/^beethoven_hammerklavier_(\d)$/, x => '함머클라비어 ' + x[1] + '악장'], [/^beethoven_les_adieux_(\d)$/, x => '고별 ' + x[1] + '악장'], [/^beethoven_opus(\d+)_(\d)$/, x => 'Op.' + x[1] + ' ' + x[2] + '악장'], [/^elise$/, () => '엘리제를 위하여'],
       [/^mz_(\d+)_(\d)$/, x => 'K.' + x[1] + ' ' + x[2] + '악장'],
       [/^schub_d(\d+)_(\d)$/, x => 'D.' + x[1] + ' ' + x[2] + '악장'], [/^schubert_D(\d+)_(\d)$/, x => 'D.' + x[1] + ' ' + x[2] + '악장'], [/^schu_143_(\d)$/, x => 'D.784 ' + x[1] + '악장'], [/^schuim-(\d)$/, x => '즉흥곡 D.899 ' + x[1] + '번'], [/^schumm-(\d)$/, x => '악흥의 순간 ' + x[1] + '번'],
-      [/^chpn-p(\d+)$/, x => '쇼팽 전주곡 ' + x[1] + '번'], [/^chpn_op10_e(\d+)$/, x => '에튀드 Op.10-' + +x[1]], [/^chpn_op25_e(\d+)$/, x => '에튀드 Op.25-' + +x[1]],
-      [/^chp_op18$/, () => '대왈츠 Op.18'], [/^chp_op31$/, () => '스케르초 2번'], [/^chpn_op23$/, () => '발라드 1번'], [/^chpn_op27_(\d)$/, x => '녹턴 Op.27-' + x[1]], [/^chpn_op33_(\d)$/, x => '마주르카 Op.33-' + x[1]],
+      [/^chpn-p(\d+)$/, x => '쇼팽 전주곡 ' + x[1] + '번'], [/^chpn_op10_[en](\d+)$/, x => '에튀드 Op.10-' + +x[1]], [/^chpn_op25_e(\d+)$/, x => '에튀드 Op.25-' + +x[1]],
+      [/^988-(aria|v(\d\d))$/, x => x[2] ? '골트베르크 변주곡 ' + +x[2] + '번' : '골트베르크 변주곡 아리아'],
+      [/^liz_et(\d)$/, x => '파가니니 에튀드 ' + x[1] + '번'], [/^liz_et_trans(\d)$/, x => '초절기교 에튀드 ' + x[1] + '번'], [/^liz_rhap(\d+)$/, x => '헝가리 광시곡 ' + +x[1] + '번'], [/^liz_donjuan$/, () => '돈 조반니 환상곡'], [/^liz_liebestraum$/, () => '사랑의 꿈 3번'],
+      [/^chp_op18$/, () => '대왈츠 Op.18'], [/^chp_op31$/, () => '스케르초 2번'], [/^chpn_op23$/, () => '발라드 1번'], [/^chpn_noc(\d+)_(\d+)$/, x => '녹턴 Op.' + +x[1] + '-' + +x[2]], [/^chpn_op27_(\d)$/, x => '녹턴 Op.27-' + x[1]], [/^chpn_op33_(\d)$/, x => '마주르카 Op.33-' + x[1]],
       [/^chpn_op35_(\d)$/, x => '소나타 2번 ' + x[1] + '악장'], [/^chpn_op53$/, () => '영웅 폴로네이즈'], [/^chpn_op66$/, () => '환상 즉흥곡'], [/^chpn_op7_(\d)$/, x => '마주르카 Op.7-' + x[1]]
     ];
     for (const [re, fn] of T) if ((m = re.exec(f))) return fn(m);
@@ -1394,17 +1397,21 @@
     const INV_KEY = ['C major', 'C minor', 'D major', 'D minor', 'E♭ major', 'E major', 'E minor', 'F major', 'F minor', 'G major', 'G minor', 'A major', 'A minor', 'B♭ major', 'B minor'];
     const PAR_KEY = { 1: 'B♭ major', 2: 'C minor' };
     const PART = { all: 'Allemande', cou: 'Courante', sar: 'Sarabande', ron: 'Rondeaux', cap: 'Capriccio', sin: 'Sinfonia', gig: 'Gigue', men: 'Menuet', pre: 'Praeludium' };
+    const ORD = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
     const T = [
       [/^(appass|mond|pathetique|waldstein)_(\d)$/, x => S(BS[x[1]], x[2])], [/^beethoven_(hammerklavier|les_adieux)_(\d)$/, x => S(BS[x[1]], x[2])],
       [/^beethoven_(opus10|opus22|opus90)_(\d)$/, x => S(BS[x[1]], x[2])], [/^elise$/, () => 'Fur Elise'],
       [/^mz_(\d+)_(\d)$/, x => S(MZ[x[1]], x[2])],
-      [/^schub_d960_(\d)$/, x => 'Sonata D.960 - ' + x[1] + ' Mov.'], [/^schubert_D850_(\d)$/, x => 'Sonata D.850 - ' + x[1] + ' Mov.'], [/^schub_d760_(\d)$/, x => 'Wanderer Fantasy D.760 - ' + x[1] + ' Mov.'],
+      [/^schub_d959_(\d)$/, x => 'Sonata D.959 - ' + x[1] + ' Mov.'], [/^schub_d960_(\d)$/, x => 'Sonata D.960 - ' + x[1] + ' Mov.'], [/^schubert_D850_(\d)$/, x => 'Sonata D.850 - ' + x[1] + ' Mov.'], [/^schub_d760_(\d)$/, x => 'Wanderer Fantasy D.760 - ' + x[1] + ' Mov.'],
       [/^schubert_D935_(\d)$/, x => 'Impromptu D.935 No.' + x[1]], [/^schuim-(\d)$/, x => 'Impromptu D.899 No.' + x[1]], [/^schumm-(\d)$/, x => 'Moment Musical D.780 No.' + x[1]],
       [/^schu_143_(\d)$/, x => 'Sonata D.784 - ' + x[1] + ' Mov.'],
-      [/^chpn-p(\d+)$/, x => 'Prelude Op.28 No.' + x[1]], [/^chpn_op10_e(\d+)$/, x => 'Etude Op.10 No.' + +x[1]], [/^chpn_op25_e(\d+)$/, x => 'Etude Op.25 No.' + +x[1]],
+      [/^chpn-p(\d+)$/, x => 'Prelude Op.28 No.' + x[1]], [/^chpn_op10_[en](\d+)$/, x => 'Etude Op.10 No.' + +x[1]], [/^chpn_op25_e(\d+)$/, x => 'Etude Op.25 No.' + +x[1]],
       [/^chp_op18$/, () => 'Grande Valse Brillante Op.18'], [/^chp_op31$/, () => 'Scherzo No.2 Op.31'], [/^chpn_op23$/, () => 'Ballade No.1 Op.23'],
-      [/^chpn_op27_(\d)$/, x => 'Nocturne Op.27 No.' + x[1]], [/^chpn_op33_(\d)$/, x => 'Mazurka Op.33 No.' + x[1]], [/^chpn_op7_(\d)$/, x => 'Mazurka Op.7 No.' + x[1]],
+      [/^chpn_noc(\d+)_(\d+)$/, x => 'Nocturne Op.' + +x[1] + ' No.' + +x[2]], [/^chpn_op27_(\d)$/, x => 'Nocturne Op.27 No.' + x[1]], [/^chpn_op33_(\d)$/, x => 'Mazurka Op.33 No.' + x[1]], [/^chpn_op7_(\d)$/, x => 'Mazurka Op.7 No.' + x[1]],
       [/^chpn_op35_(\d)$/, x => S(2, x[1])], [/^chpn_op53$/, () => 'Polonaise Op.53'], [/^chpn_op66$/, () => 'Fantaisie-Impromptu Op.66'],
+      [/^988-(aria|v(\d\d))$/, x => 'Goldberg Variation - ' + (x[2] ? ORD(+x[2]) + ' Variatio' : 'Aria')],
+      [/^liz_et(\d)$/, x => 'Paganini Etude No.' + x[1] + (x[1] === '3' ? ' La Campanella' : '')], [/^liz_et_trans(\d)$/, x => 'Transcendental Etude No.' + x[1] + ' ' + ({ 4: 'Mazeppa', 5: 'Feux follets', 8: 'Wilde Jagd' })[x[1]]],
+      [/^liz_rhap(\d+)$/, x => 'Hungarian Rhapsody No.' + +x[1]], [/^liz_donjuan$/, () => 'Don Juan Fantasy'], [/^liz_liebestraum$/, () => 'Liebestraum No.3'],
       [/^Prelude(\d+)$/, x => 'WTC I in ' + WTC_KEY[x[1] - 1] + ' - Prelude'], [/^Fugue(\d+)$/, x => 'WTC I in ' + (x[1] === '8' ? 'D♯ minor' : WTC_KEY[x[1] - 1]) + ' - Fugue'], [/^invent(\d+)$/, x => 'Invention No.' + x[1] + ' in ' + INV_KEY[x[1] - 1]],
       [/^(all|cou|sar|ron|cap|sin|gig|men|pre)(\d)$/, x => 'Partita No.' + x[2] + ' in ' + PAR_KEY[x[2]] + ' - ' + PART[x[1]]]
     ];
@@ -1539,6 +1546,7 @@
       beethoven: { '4/4': 3, '2/2': 2, '2/4': 2, '3/4': 1.5, '6/8': 1.5 },
       schubert: { '4/4': 3, '3/4': 2.5, '6/8': 3, '2/4': 1.5, '2/2': 0.7 },
       chopin: { '3/4': 3, '4/4': 2.5, '6/8': 2.5, '2/2': 1, '2/4': 1 },
+      liszt: { '3/4': 3, '4/4': 2.5, '6/8': 2.5, '2/2': 1, '2/4': 1 },
       evans: { '4/4': 5, '3/4': 2.5, '6/8': 2.5 }
     }[styleId];
     const mname = pickWeighted(Object.keys(MW).map(x => ({ x, w: MW[x] })), rng).x;

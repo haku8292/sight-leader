@@ -852,33 +852,6 @@
   }
   function setStatus(t) { /* 상태 표시는 없앴다 */ }
 
-  // 작곡가별 도안: 실제 얼굴 묘사가 아니라 시대를 상징하는 머리 모양/소품만 단순하게 그린 아이콘
-  const SK = '#f2c9a0', ST = '#2b2118';
-  const face = (hair, extra) => `<svg viewBox="0 0 40 40" aria-hidden="true">${hair[0] || ''}<ellipse cx="20" cy="22" rx="9" ry="11" fill="${SK}" stroke="${ST}" stroke-width="1.2"/>${hair[1] || ''}<circle cx="16.3" cy="21.5" r="1.1" fill="${ST}"/><circle cx="23.7" cy="21.5" r="1.1" fill="${ST}"/>${extra || ''}</svg>`;
-  const mouth = '<path d="M17 27.5q3 2 6 0" fill="none" stroke="#7a3b2e" stroke-width="1.2" stroke-linecap="round"/>';
-  const FACES = {
-    bach: face([
-      '<circle cx="9.5" cy="21" r="4.2" fill="#e9e6df" stroke="#9a968c"/><circle cx="30.5" cy="21" r="4.2" fill="#e9e6df" stroke="#9a968c"/><circle cx="9.5" cy="28" r="3.4" fill="#e9e6df" stroke="#9a968c"/><circle cx="30.5" cy="28" r="3.4" fill="#e9e6df" stroke="#9a968c"/>',
-      '<path d="M10.5 18C10 6 30 6 29.5 18C26 12 14 12 10.5 18Z" fill="#e9e6df" stroke="#9a968c" stroke-width="1.2"/>'], mouth),
-    mozart: face([
-      '<circle cx="9.5" cy="19" r="3.8" fill="#f4f2ec" stroke="#9a968c"/><circle cx="30.5" cy="19" r="3.8" fill="#f4f2ec" stroke="#9a968c"/><path d="M26 10Q36 14 33 32" fill="none" stroke="#9a968c" stroke-width="5" stroke-linecap="round"/><path d="M26 10Q36 14 33 32" fill="none" stroke="#f4f2ec" stroke-width="3.5" stroke-linecap="round"/>',
-      '<path d="M10.5 18C10 5 30 5 29.5 18C26 11.5 14 11.5 10.5 18Z" fill="#f4f2ec" stroke="#9a968c" stroke-width="1.2"/><path d="M31 31l4-2.5-.5 5z M31 31l-3.5-2.5.5 5z" fill="#1d1d24"/>'], mouth),
-    beethoven: face([
-      '<path d="M7 24C2 14 8 6 14 8C15 2 25 2 26 8C33 6 38 14 33 24C31 14 28 12 20 12C12 12 9 14 7 24Z" fill="#6d6a68" stroke="#3b3937" stroke-width="1.2" stroke-linejoin="round"/>',
-      '<path d="M13 17l5 2M27 17l-5 2" stroke="#3b3937" stroke-width="1.6" stroke-linecap="round"/>'], '<path d="M17 28.5q3-2 6 0" fill="none" stroke="#7a3b2e" stroke-width="1.3" stroke-linecap="round"/>'),
-    schubert: face([
-      '<path d="M8 26C3 16 7 7 14 8C16 3 24 3 26 8C33 7 37 16 32 26C31 17 28 13 20 13C12 13 9 17 8 26Z" fill="#4a3426" stroke="#2a1d14" stroke-width="1.2" stroke-linejoin="round"/><circle cx="9" cy="14" r="3" fill="#4a3426"/><circle cx="31" cy="14" r="3" fill="#4a3426"/><circle cx="14" cy="8.5" r="3" fill="#4a3426"/><circle cx="26" cy="8.5" r="3" fill="#4a3426"/>',
-      '<path d="M11 18Q20 11 29 18" fill="#4a3426" stroke="#2a1d14" stroke-width="1"/>'],
-      '<circle cx="16.3" cy="21.5" r="3.3" fill="rgba(255,255,255,.3)" stroke="#6b5a3a" stroke-width="1"/><circle cx="23.7" cy="21.5" r="3.3" fill="rgba(255,255,255,.3)" stroke="#6b5a3a" stroke-width="1"/><path d="M19.6 21.5h.8" stroke="#6b5a3a"/>' + mouth),
-    chopin: face([
-      '<path d="M8.5 30C4 20 7 8 20 7C33 8 36 20 31.5 30C31 22 30 16 26 14C19 18 13 15 12 14C10 16 9 22 8.5 30Z" fill="#6b4a32" stroke="#3b2a1c" stroke-width="1.2" stroke-linejoin="round"/>',
-      '<path d="M11.5 17Q20 9 28.5 17" fill="#6b4a32" stroke="#3b2a1c" stroke-width="1"/>'], mouth),
-    evans: face([
-      '',
-      '<path d="M11 17C11 8 29 8 29 17C26 13.5 14 13.5 11 17Z" fill="#3a2e28" stroke="#1d1613" stroke-width="1.2"/>'],
-      '<circle cx="16.3" cy="21.5" r="3.3" fill="rgba(255,255,255,.35)" stroke="#1d1613" stroke-width="1.2"/><circle cx="23.7" cy="21.5" r="3.3" fill="rgba(255,255,255,.35)" stroke="#1d1613" stroke-width="1.2"/><path d="M19.6 21.5h.8" stroke="#1d1613" stroke-width="1.2"/>' + mouth)
-  };
-
   // ---------- 컨트롤 ----------
   // 설정창에서 바꾼 내용은 창을 닫을 때(또는 재생을 시작할 때) 한 번에 악보에 반영한다
   let pending = false;
@@ -1030,7 +1003,7 @@
     kb.innerHTML = html;
   }
 
-  const COMPOSER = { bach: 'J.S.Bach', mozart: 'W.A.Mozart', beethoven: 'L.V.Beethoven', schubert: 'F.Schubert', chopin: 'F.Chopin', evans: 'Bill Evans' };
+  const COMPOSER = { bach: 'J.S.Bach', mozart: 'W.A.Mozart', beethoven: 'L.V.Beethoven', schubert: 'F.Schubert', chopin: 'F.Chopin', liszt: 'F.Liszt', evans: 'Bill Evans' };
   function germanName(k) {
     const L = k.letter;
     let s;
@@ -1047,6 +1020,7 @@
     beethoven: '짧은 모티프의 발전 / 옥타브·지속음·분산화음 반주 / I–V 대비가 강한 소나타 진행',
     schubert: '노래 같은 선율(리트) / 장·단조 차용화음 / 왼손 동음 화음연타·분산화음 반주',
     chopin: '녹턴(넓은 아르페지오) / 왈츠 반주 / 서정적 선율과 풍부한 화성',
+    liszt: '빠른 옥타브·분산화음 / 반복음 연타 / 넓은 음역의 도약',
     evans: 'ii–V–I 재즈 진행 / 9·11·13 텐션과 얼터드 화음 / 근음 없는 왼손 보이싱'
   };
 
@@ -1162,8 +1136,25 @@
     addHitAreas();
   }
 
+  // 작곡가별 곡 자료(kw/<작곡가>.js)는 Virtuoso에서 그 작곡가를 쓸 때만 내려받는다 (시작할 때 몽땅 받지 않는다)
+  const kwLoad = {};
+  function kwEnsure(id) {
+    if (window.SR_KEYWIN && window.SR_KEYWIN[id]) return Promise.resolve();
+    if (kwLoad[id]) return kwLoad[id];
+    return (kwLoad[id] = new Promise((ok, no) => {
+      const s = document.createElement('script'); const m = /[?&]v=(\w+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src || ''); s.src = 'kw/' + id + '.js' + (m ? '?v=' + m[1] : '');
+      s.onload = ok; s.onerror = () => { s.remove(); delete kwLoad[id]; no(new Error('kw')); };
+      document.head.appendChild(s);
+    }));
+  }
+  const kwFailed = {};
   function newPiece(fresh) {
     pending = false;
+    if (state.level === 4 && state.style && !kwFailed[state.style] && !(window.SR_KEYWIN && window.SR_KEYWIN[state.style])) {
+      setStatus('곡 자료 불러오는 중…');
+      kwEnsure(state.style).catch(() => { kwFailed[state.style] = true; }).then(() => newPiece(fresh));
+      return;
+    }
     // 조성·작곡가가 그대로고 난이도만 바뀐 경우엔 코드진행을 유지하고 음표만 새로 만든다. '새 악보' 버튼은 코드진행도 새로 만든다
     const ks = JSON.stringify([state.key, state.style]);
     const keep = !fresh && state.prog && state.progSig === ks;
@@ -1209,7 +1200,7 @@
     // 박물관 전시장: 선택된 인물만 위에서 조명을 받아 원래 그림으로, 나머지는 실루엣으로 서 있다
     ldial.innerHTML = '<div class="lfloor"></div><div class="lbeam"></div><div class="lpool"></div><div class="lamp"></div><div class="ldust">' +
       [8, 30, 52, 70, 42, 18].map((x, k) => `<i style="left:${x + 18}%;top:${(k * 13) % 60}%;animation-delay:${(-k * 0.83).toFixed(2)}s;animation-duration:${(4 + k * 0.6).toFixed(1)}s"></i>`).join('') + '</div>' +
-      SR.LEVELS.map((l, i) => `<div class="lcell${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}" style="left:${i * 25}%"><img class="sil" src="evo/sil${i + 1}.png" alt="" draggable="false"><img class="fig" src="evo/fig${i + 1}.png" alt="${l.name}" draggable="false"></div>`).join('');
+      SR.LEVELS.map((l, i) => `<div class="lcell${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}" style="left:${i * 25}%"><img class="sil" src="evo/sil${i + 1}.webp" alt="" draggable="false"><img class="fig" src="evo/fig${i + 1}.webp" alt="${l.name}" draggable="false"></div>`).join('');
     const lcs = [...ldial.querySelectorAll('.lcell')], lbeam = ldial.querySelector('.lbeam');
     armTick(ldial);
     function ldRender() {
@@ -1272,7 +1263,7 @@
 
     // ---- 작곡가 커버플로우: 6장이 무한히 도는 회전목마. 정면에 온 작곡가가 곧 선택된 스타일 ----
     const ids = Object.keys(SR.STYLES), NC = ids.length, wrap = $('styles');
-    wrap.innerHTML = ids.map(id => `<div class="cs" role="option" data-style="${id}" aria-label="${COMPOSER[id]}" title="${COMPOSER[id]}"><div class="fl"><div class="face off"><img src="faces/${id}.png" alt="" draggable="false"></div><div class="face on"><img src="faces/${id}_on.png" alt="" draggable="false"></div></div><div class="refl"><img class="off" src="faces/${id}.png" alt=""><img class="on" src="faces/${id}_on.png" alt=""></div></div>`).join('');
+    wrap.innerHTML = ids.map(id => `<div class="cs" role="option" data-style="${id}" aria-label="${COMPOSER[id]}" title="${COMPOSER[id]}"><div class="fl"><div class="face off"><img src="faces/${id}.webp" alt="" draggable="false"></div><div class="face on"><img src="faces/${id}_on.webp" alt="" draggable="false"></div></div><div class="refl"><img class="off" src="faces/${id}.webp" alt=""><img class="on" src="faces/${id}_on.webp" alt=""></div></div>`).join('');
     const cards = [...wrap.querySelectorAll('.cs')];
     const cf = { pos: Math.max(0, ids.indexOf(state.style)), target: 0, raf: 0, size: 140, drag: null };
     armTick(wrap);
@@ -1571,5 +1562,6 @@
 
   window.SRApp = { state, render, toggleHand };
   init();
-  loadSamples();
+  // 첫 화면이 그려진 뒤에 피아노 음원을 받는다 (시작 속도를 위해)
+  setTimeout(loadSamples, 1200);
 })();
