@@ -12,7 +12,7 @@
     level: 1,
     bpm: 72,
     hands: { rh: true, lh: true },
-    style: 'bach',
+    style: 'mozart',
     piece: null
   };
   const STORE = 'sr-trainer-v1';
@@ -980,7 +980,7 @@
       let top = 8;
       try {
         const st = drawer.parentElement.getBoundingClientRect();
-        const tg = document.querySelector('#score g.tempo'), tt = document.querySelector('#score text');
+        const tg = document.querySelector('#score g.tempo:not(.tsh)'), tt = document.querySelector('#score text:not(.tsh)');
         const bottoms = [tg, tt].filter(Boolean).map(el => el.getBoundingClientRect().bottom - st.top);
         if (bottoms.length) top = Math.max(8, Math.round(Math.max(...bottoms) + 10));
         top = Math.min(top, Math.round(st.height * 0.5));
@@ -1521,6 +1521,25 @@
     setPlayButton(false);
     newPiece(true);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
+    // 처음 한 번만: 작곡가 설정창을 열어 두어, 악보 위의 글자가 눌러서 바꾸는 컨트롤임을 알려 준다
+    // (저장소가 막힌 환경에서도 열린다. 열림이 확인된 뒤에만 '봤음'을 기록한다)
+    const INTRO = 'sr-intro-v2';
+    let introSeen = false;
+    try { introSeen = !!localStorage.getItem(INTRO); } catch (e) { /* 저장소 불가: 못 본 것으로 취급 */ }
+    if (!introSeen) {
+      // 첫 화면의 제목·템포 글자가 자리 잡는 즉시(보통 첫 몇 프레임 안에) 연다. 글꼴이 늦게 로드돼 위치가 달라지면 다시 맞춘다
+      let tries = 0, frames = 0;
+      const laidOut = () => { const e = document.querySelector('#score text:not(.tsh)'), g = document.querySelector('#score g.tempo:not(.tsh)'); return !!e && !!g && e.getBoundingClientRect().bottom > 0 && g.getBoundingClientRect().bottom > 0; };
+      const showIntro = () => {
+        setDrawer(true, 'style');
+        if (!$('drawer').hidden) { try { localStorage.setItem(INTRO, '1'); } catch (e) { /* 무시 */ } }
+        else if (++tries < 6) setTimeout(showIntro, 200);
+      };
+      const wait = () => { if (laidOut() || ++frames > 60) showIntro(); else requestAnimationFrame(wait); };
+      wait();
+      const refit = () => { if (!$('drawer').hidden && $('drawer').dataset.open === 'style') setDrawer(true, 'style'); };
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(refit, 150));
+    }
   }
 
   window.SRApp = { state, render, toggleHand };
