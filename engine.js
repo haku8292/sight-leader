@@ -26,7 +26,7 @@
     { id: 1, name: 'Beginner', eng: 2, desc: '오른손 화음 + 한 음, 왼손 화음' },
     { id: 2, name: 'Reader', eng: 4, desc: '오른손 4분음표 선율, 왼손 왈츠 반주' },
     { id: 3, name: 'Player', eng: 6, desc: '오른손 8분음표, 왼손 8분음표 분산화음' },
-    { id: 4, name: 'Maestro', eng: 7, desc: '각 작곡가의 코드진행, 연주 테크닉 및 다양한 박자', special: true }
+    { id: 4, name: 'Virtuoso', eng: 7, desc: '각 작곡가의 코드진행, 연주 테크닉 및 다양한 박자', special: true }
   ];
 
   function accToAlter(a) { return a === 'sharp' ? 1 : a === 'flat' ? -1 : 0; }

@@ -383,7 +383,7 @@
     const titleBody = twoLine
       ? `<tspan x="${f1(cw / 2)}" dy="0">${tparts[0].p ? tsp(tparts[0]) : tparts[0].t}</tspan><tspan x="${f1(cw / 2)}" dy="${fsz + 28}">${tparts.slice(2).map(tsp).join('')}</tspan>`
       : tparts.map(tsp).join('');
-    let out = `<text x="${f1(cw / 2)}" y="${twoLine ? 30 : narrow ? 82 : 38}" text-anchor="middle" font-size="${narrow ? 17 : 21}" font-weight="600" letter-spacing=".02em" fill="var(--ink)" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${titleBody}</text>`;
+    let out = `<text x="${f1(cw / 2)}" y="${twoLine ? 30 : narrow ? 82 : 38}" text-anchor="middle" font-size="${narrow ? 20 : 24}" font-weight="400" fill="var(--ink)" font-family="'Satisfy', 'Snell Roundhand', 'Segoe Script', 'Brush Script MT', cursive">${titleBody}</text>`;
     for (let si = 0; si < sysCount; si++) {
       const y0 = pad + si * sysH;
       const tSpec = staffSpec('treble', y0 + top);
@@ -415,7 +415,7 @@
             out += `<text class="chord" x="${f1(xOfBeat(barX0, W, 0, N) - 6)}" y="${f1(cy)}">${piece.bars[bi].chord || ''}</text>`;
             if (bi === 0) { // 첫 마디 위: 4분음표 = 템포
               const tx0 = x0 + 8, ty = spec.yTop + tempoRel; // 높은음자리표 위: 빠르기말 + 4분음표 = 템포
-              out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="17" font-weight="700" font-style="italic" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
+              out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="20" font-weight="400" font-family="'Satisfy', 'Snell Roundhand', 'Segoe Script', 'Brush Script MT', cursive">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
             }
           }
           out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1);
@@ -905,8 +905,32 @@
       c.querySelectorAll('[id]').forEach(x => x.removeAttribute('id')); c.removeAttribute('id');
       L.appendChild(c);
     });
-    // 제목 조각의 누름 영역은 악보 쪽 것을 그대로 복사한다
-    svg.querySelectorAll(':scope > .thit').forEach(n => L.appendChild(n.cloneNode(true)));
+    // 설정 중에는 글꼴이 달라져(CSS) 글자 폭이 바뀐다: 템포의 '♩=N' 위치와 눌림 영역을 이 층에서 다시 잰다
+    const NS = 'http://www.w3.org/2000/svg';
+    const hit = (box, p, parent, before) => {
+      const r = document.createElementNS(NS, 'rect');
+      r.setAttribute('class', 'thit'); r.setAttribute('data-p', p); r.setAttribute('fill', 'transparent'); r.setAttribute('rx', '6');
+      r.setAttribute('x', (box.x - 8).toFixed(1)); r.setAttribute('y', (box.y - 8).toFixed(1));
+      r.setAttribute('width', (box.width + 16).toFixed(1)); r.setAttribute('height', (box.height + 16).toFixed(1)); r.style.cursor = 'pointer';
+      parent.insertBefore(r, before);
+    };
+    let relaid = false;
+    try {
+      const tg = [...L.children].find(n => n.matches('g.tempo') && !n.classList.contains('tsh'));
+      if (tg) {
+        tg.querySelectorAll('.thit').forEach(n => n.remove());
+        const nm = tg.querySelector(':scope > text'), rest = tg.querySelector(':scope > g');
+        if (nm && rest) rest.setAttribute('transform', 'translate(' + (+nm.getAttribute('x') + nm.getComputedTextLength() + 10).toFixed(1) + ' 0)');
+        hit(tg.getBBox(), 'tempo', tg, tg.firstChild);
+      }
+      const title = [...L.children].find(n => n.matches('text') && !n.classList.contains('tsh') && n.querySelector('.tt'));
+      if (title) {
+        const ext = x => { const n = x.getNumberOfChars(); if (!n) return x.getBBox(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < n; i++) { const e = x.getExtentOfChar(i); x0 = Math.min(x0, e.x); y0 = Math.min(y0, e.y); x1 = Math.max(x1, e.x + e.width); y1 = Math.max(y1, e.y + e.height); } return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }; };
+        title.querySelectorAll('.tt').forEach(x => hit(ext(x), x.dataset.p, L, null));
+        relaid = true;
+      }
+    } catch (e) { /* 아직 잴 수 없음 */ }
+    if (!relaid) svg.querySelectorAll(':scope > .thit').forEach(n => L.appendChild(n.cloneNode(true))); // 못 쟀으면 악보 쪽 눌림 영역을 그대로 복사
     // 지금 고치는 항목 표시: 나머지는 CSS로 흐리게(#ctl[data-open]), 고치는 항목은 가운데를 기준으로 살짝 커졌다 작아지는 펄스
     const which = $('drawer').dataset.open || '';
     L.dataset.open = which;
@@ -943,7 +967,7 @@
       dr.style.maxHeight = 'none'; dr.style.removeProperty('--ph');
       const ps = $('drawer').querySelector('.p-scale'); ps.style.setProperty('--kx', '0px');
       const sd = $('styleDesc'), ld = $('lvDesc'), sdT = sd.textContent, ldT = ld.textContent;
-      const levelDescs = SR.LEVELS.map(L => L.desc).concat('Maestro는 위에서 작곡가를 고르면 그 스타일로 만들어져요 (지금은 Player 수준)');
+      const levelDescs = SR.LEVELS.map(L => L.desc).concat('Virtuoso는 위에서 작곡가를 고르면 그 스타일로 만들어져요 (지금은 Player 수준)');
       // 설명 글 자리는 가장 긴 설명 기준으로 고정(설명이 짧아도 아래 여백이 변하지 않게)
       const descMax = (panel, el, texts) => {
         dr.dataset.open = panel; el.style.minHeight = ''; let m = 0;
@@ -971,6 +995,7 @@
     const wasOpen = !drawer.hidden;
     if (open && !wasOpen) pausePlay();
     drawer.hidden = !open;
+    $('score').classList.toggle('ctl-on', !!open);
     $('scrim').hidden = !open;
     const switching = open && wasOpen && drawer.dataset.open !== which;
     if (open) drawer.dataset.open = which; else delete drawer.dataset.open;
@@ -1058,7 +1083,7 @@
   function refreshLevelUI() {
     const L = SR.LEVELS[state.level - 1];
     $('lvName').textContent = (L.special ? '✦ ' : '') + L.name; $('lvName').classList.toggle('gold', !!L.special);
-    $('lvDesc').textContent = state.level === 4 && !state.style ? 'Maestro는 위에서 작곡가를 고르면 그 스타일로 만들어져요 (지금은 Player 수준)' : SR.LEVELS[state.level - 1].desc;
+    $('lvDesc').textContent = state.level === 4 && !state.style ? 'Virtuoso는 위에서 작곡가를 고르면 그 스타일로 만들어져요 (지금은 Player 수준)' : SR.LEVELS[state.level - 1].desc;
   }
   function refreshHandsUI() {
     const sheet = $('sheet');
@@ -1145,7 +1170,7 @@
     if (play.on) stopPlay(false);
     state.piece = SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, state.style, keep ? state.prog : null);
     state.prog = { degs: state.piece.bars.map(b => b.deg), tpl: state.piece.tpl }; state.progSig = ks; genSig = sigNow();
-    const lvName = (state.level === 4 && !state.style) ? SR.LEVELS[2].name : SR.LEVELS[state.level - 1].name; // 작곡가 없이 Maestro면 Player 수준
+    const lvName = (state.level === 4 && !state.style) ? SR.LEVELS[2].name : SR.LEVELS[state.level - 1].name; // 작곡가 없이 Virtuoso면 Player 수준
     state.piece.titleParts = (state.style ? [{ t: COMPOSER[state.style], p: 'style' }, { t: ' - ' }] : []).concat([{ t: lvName, p: 'level' }, { t: ' in ' }, { t: germanName(state.key), p: 'scale' }]);
     state.piece.title = state.piece.titleParts.map(x => x.t).join('');
     // 마에스트로: 참고한 원곡의 템포를 자동으로 설정 (같은 구간이면 사용자가 바꾼 템포를 유지)
@@ -1402,9 +1427,15 @@
       if (front !== tdLast) { tdLast = front; if (user) tickSound('wheel'); }
       tcs.forEach((el, i) => {
         const d = i - td.pos, ad = Math.abs(d);
-        el.style.transform = `translateY(${(d * td.sp).toFixed(1)}px) scale(${(ad < 1 ? 1.12 - 0.12 * ad : 1 - 0.06 * Math.min(ad - 1, 2)).toFixed(3)})`;
+        // 원통을 돌리는 느낌: 위치는 R·sin(각도)로 감기고(끝으로 갈수록 간격이 촘촘), 글자 폭·높이·농도는 cos 곡률로 서서히 줄어든다
+        const ph = Math.min(ad, 5) * 14 * Math.PI / 180, ps = Math.min(ad, 5) * 19 * Math.PI / 180;
+        const sw = (1 + Math.cos(ph)) / 2;                         // 폭(글자 크기) 비율
+        const sc = ad < 1 ? 1.12 + ((1 + Math.cos(14 * Math.PI / 180)) / 2 - 1.12) * ad : sw;
+        const dy = Math.sign(d) * (td.sp * 3.06) * Math.sin(ps);   // 3.06 = 1/sin(19°)·(1칸 간격)
+        const lean = Math.sign(d) * Math.min(ad, 4.2) * 14;
+        el.style.transform = `perspective(300px) translateY(${dy.toFixed(1)}px) rotateX(${(-lean).toFixed(1)}deg) scale(${sc.toFixed(3)})`;
         el.style.zIndex = String(100 - Math.round(ad * 10));
-        el.style.opacity = ad <= 0.5 ? '1' : String(Math.max(0, ad <= 3 ? 0.66 - 0.1 * (ad - 0.5) : 0.41 - 0.5 * (ad - 3)).toFixed(2)); // 위아래 끝 글자도 알아볼 수 있게
+        el.style.opacity = (Math.exp(-0.5 * Math.max(0, ad - 0.2)) * Math.max(0, Math.min(1, 4.7 - ad))).toFixed(2); // 위·아래 4칸까지 보인다
         el.classList.toggle('front', i === front);
         el.setAttribute('aria-selected', String(i === front));
       });
