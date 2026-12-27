@@ -77,13 +77,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .piano svg { width: 28px; height: 28px; }
 .piano[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
-/* 재생 / 새 악보 버튼: 악보 위 양쪽 끝에 떠 있다 */
-.tb { position: absolute; top: 10px; z-index: 10; width: 48px; height: 48px; display: grid; place-items: center; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.28); }
-#playBtn { left: 10px; } #newBtn { right: 10px; }
-.tb svg { width: 26px; height: 26px; }
-#playBtn.on { background: var(--red); border-color: var(--red); color: #fff; }
-#playBtn svg { fill: currentColor; stroke: none; }
-@media (max-width: 560px) { .tb { width: 44px; height: 44px; top: 8px; } #playBtn { left: 8px; } #newBtn { right: 8px; } }
+/* 노크가 잡힐 때 악보 테두리가 잠깐 밝아진다 */
+/* 페이지 터너: 앞면(클립) + 젖혀진 뒷면(뒤집힘) + 새 페이지 위 그림자 */
+#pgEdge { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; z-index: 4; touch-action: none; cursor: grab; }
+.pgwrap { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.sheet.pgc { pointer-events: none; overflow: hidden; z-index: auto; }
+.pgflap { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; transform-origin: 0 0; will-change: transform; }
+.pgback { position: absolute; top: 0; bottom: 0; right: 0; background: linear-gradient(90deg, rgba(70,44,16,.34) 0, rgba(70,44,16,.12) 28px, rgba(70,44,16,0) 90px), rgba(238,228,206,.80); box-shadow: 14px 0 20px rgba(30,16,4,.32); }
+.pgfold { position: absolute; top: 0; bottom: 0; width: 70px; background: linear-gradient(90deg, rgba(30,16,4,.42), rgba(30,16,4,0)); }
+[data-p="style"][data-off] { opacity: .3; fill-opacity: .3; stroke-opacity: .3; pointer-events: none !important; cursor: default; }
+/* 꺼진 작곡가 이름: 옆의 "in"과 같은 회색, 테두리 없이 */
+#ctl .tt[data-off] { opacity: 1; fill: #a9b7ca; fill-opacity: 1; stroke: none; stroke-opacity: 0; font-weight: inherit; }
+.sheet.kn { box-shadow: inset 0 0 0 3px rgba(65, 203, 181, .75); }
 /* 악보 위 제목/템포가 곧 설정 버튼 */
 /* 눌러서 설정을 여는 글자: 푸른 잉크색 + 점선 밑줄 + 누르는 동안 형광펜 배경 */
 .ver { position: absolute; right: 10px; bottom: 6px; z-index: 2; font: 600 10px/1 ui-monospace, Menlo, monospace; color: #17120d; opacity: .42; pointer-events: none; letter-spacing: .02em; }
@@ -324,12 +329,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <h1 class="sr-only">초견 트레이너</h1>
 <div class="app">
   <div class="stage">
-    <div class="ver" id="ver" aria-hidden="true">v1.13</div>
+    <div class="ver" id="ver" aria-hidden="true">v1.14</div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
-    <button class="tb" id="playBtn" type="button" aria-label="재생"></button>
-    <button class="tb" id="newBtn" type="button" aria-label="새 악보">
-      <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M26 15a10 10 0 1 0-3 7.6"/><path d="M26 6v8h-8"/></svg>
-    </button>
     <div class="scrim" id="scrim" hidden></div>
     <div class="drawer" id="drawer" hidden>
     <section class="panel p-style" aria-label="작곡가 스타일">
@@ -360,7 +361,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612280039'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612280310'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -369,7 +370,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612280039"></script>
-<script src="app.js?v=202612280039"></script>
+<script src="engine.js?v=202612280310"></script>
+<script src="app.js?v=202612280310"></script>
 </body>
 </html>

@@ -332,7 +332,8 @@
     return { disp, reg };
   }
 
-  function render() {
+  function render() { try { renderInner(); } finally { syncStyleCtl(); } }
+  function renderInner() {
     const piece = state.piece;
     const sheet = $('sheet');
     const svg = $('score');
@@ -361,7 +362,8 @@
     const sysH = 250;
     const top = 54, gap = 80;
     const narrow = cw < 560;
-    const tparts = piece.titleParts || [{ t: piece.title || '' }];
+    // 설정창이 열려 있는 동안엔 작곡가 줄을 항상 보여 준다 (Virtuoso가 아니면 꺼진 회색, Virtuoso를 고르면 바로 켜진다)
+    const tparts = ((!$('drawer').hidden && piece.titleFull) ? piece.titleFull : piece.titleParts) || [{ t: piece.title || '' }];
     const fsz = narrow ? 17 : 21;
     let twoLine = tparts.length > 3; // 작곡가가 있으면 기기 폭과 상관없이 항상 두 줄
     if (false) try { // 제목이 화면 가로보다 길면 두 줄: 윗줄 작곡가, 아랫줄 '레벨 in 조성'
@@ -509,7 +511,7 @@
     if (!audio.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
-      audio.ctx = new AC();
+      audio.ctx = new AC(); audio.born = performance.now();
       const comp = audio.ctx.createDynamicsCompressor();
       audio.comp = comp;
       audio.master = audio.ctx.createGain();
@@ -536,7 +538,7 @@
       const real = new Float32Array(imag.length);
       audio.wave = audio.ctx.createPeriodicWave(real, imag);
     }
-    if (audio.ctx.state === 'suspended') audio.ctx.resume();
+    if (audio.ctx.state !== 'running') { try { const pr = audio.ctx.resume(); if (pr && pr.catch) pr.catch(() => { /* 조작 전이면 거절될 수 있다 */ }); } catch (e) { /* 무시 */ } }
     return true;
   }
 
@@ -637,10 +639,16 @@
   function previewTriad(k) { const r = tonicMidi(k); previewNotes([r, r + (k.mode === 'minor' ? 3 : 4), r + 7]); }
 
   // ---- 컨트롤을 넘길 때 나는 소리(합성): 'pod' = 아이팟 클릭 휠의 짧고 또렷한 "딱", 'wheel' = 아이폰 시간 선택 휠의 부드러운 "톡"
-  const tk = { last: 0, noise: null, nctx: null };
+  const tk = { last: 0, noise: null, nctx: null, pend: 0 };
   function tickSound(kind) {
     const ctx = audio.ctx;
-    if (!ctx || ctx.state !== 'running' || !audio.master) return;
+    if (!ctx || !audio.master) { tk.pend = performance.now(); return; } // 소리가 아직 없으면 놓친 소리를 기억해 둔다 (손가락을 뗄 때 한 번 낸다)
+    if (ctx.state !== 'running') { // 첫 터치 직후엔 아직 켜지는 중이다: 켜지면 바로 이어서 낸다 (너무 늦으면 버린다)
+      const t0 = performance.now();
+      if (ctx.state === 'suspended') ctx.resume().then(() => { if (performance.now() - t0 < 300) tickSound(kind); }).catch(() => { /* 무시 */ });
+      return;
+    }
+    if (ctx.currentTime < 0.09) { setTimeout(() => tickSound(kind), 100); return; } // 막 켜진 소리는 볼륨이 올라가는 중이라 작게 들린다: 다 올라온 뒤에 낸다
     const now = performance.now();
     if (now - tk.last < 45) return; // 아주 빠르게 넘길 때 소리가 뭉개지지 않게
     tk.last = now;
@@ -677,8 +685,37 @@
     o.connect(og); og.connect(audio.master);
     ns.start(t); ns.stop(t + 0.04); o.start(t); o.stop(t + 0.05);
   }
+  // 조작 전에 만들어져 잠긴 채 남은 소리 장치는 버리고, 조작이 있은 뒤에 새로 만든다 (조작 뒤에 만든 장치는 정상으로 켜진다)
+  const userActive = () => !!(audio.act || (navigator.userActivation && navigator.userActivation.hasBeenActive));
+  function reviveAudio() {
+    const c = audio.ctx;
+    if (c && c.state !== 'running' && !play.on && !play.paused && userActive() && performance.now() - (audio.born || 0) > 400) {
+      audio.ctx = null; audio.master = null; audio.comp = null; audio.wave = null;
+      try { c.close(); } catch (e) { /* 무시 */ }
+    }
+    return ensureAudio();
+  }
+  // 진짜 사용자 조작(탭·클릭·키)이 한 번이라도 있으면 그때 소리를 만들고 켠다. 드래그가 끝난 손가락 뗌은 조작으로 안 치는 기기가 있어서 '탭'만 센다
+  const tapT = { x: 0, y: 0, t: 0 };
+  const unlockAudio = () => { audio.act = true; try { reviveAudio(); } catch (err) { /* 소리를 못 켜면 재생할 때 다시 시도 */ } };
+  document.addEventListener('touchstart', e => { const p = e.touches[0]; if (p) { tapT.x = p.clientX; tapT.y = p.clientY; tapT.t = performance.now(); } }, { capture: true, passive: true });
+  document.addEventListener('touchend', e => { const p = e.changedTouches[0]; if (p && Math.hypot(p.clientX - tapT.x, p.clientY - tapT.y) < 10 && performance.now() - tapT.t < 600) unlockAudio(); }, { capture: true, passive: true });
+  document.addEventListener('click', unlockAudio, { capture: true, passive: true });
+  // 드래그가 끝나 손가락을 뗄 때도 소리를 켜 본다. 조작으로 안 쳐서 잠겨도, 다음 조작 때 버리고 새로 만든다. 그 사이 놓친 첫 소리는 여기서 한 번 낸다
+  const onRelease = () => {
+    try { reviveAudio(); } catch (e) { return; }
+    const c = audio.ctx; if (!c) return;
+    const go = () => { if (tk.pend && performance.now() - tk.pend < 900) { tk.pend = 0; tickSound('lp'); } };
+    if (c.state === 'running') go(); else { try { c.resume().then(() => setTimeout(go, 0)).catch(() => { /* 무시 */ }); } catch (e) { /* 무시 */ } }
+  };
+  document.addEventListener('pointerup', onRelease, { capture: true, passive: true });
+  document.addEventListener('touchend', onRelease, { capture: true, passive: true });
+  document.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
+  // 페이지 넘길 때 소리는 작곡가 커버플로우에서 사진을 옮길 때의 소리와 같다
+  function pageSound() { try { reviveAudio(); } catch (e) { return; } tickSound('lp'); }
   function armTick(el) { // 손가락을 댄 순간(제스처)에 소리를 켠다. 재생 중이던 곡은 설정을 바꾸면 어차피 새 곡이 되므로 정리한다
-    el.addEventListener('pointerdown', () => { if (play.on) stopPlay(false); ensureAudio(); }, { capture: true });
+    // 손가락 터치는 '탭'이 있기 전에는 소리를 만들지 않는다: 그 전에 만든 소리는 기기가 잠가 두는 경우가 있다 (마우스는 누르는 순간부터 된다)
+    el.addEventListener('pointerdown', e => { if (play.on) stopPlay(false); if (e.pointerType === 'mouse' || userActive()) reviveAudio(); }, { capture: true });
   }
 
   function click(when, accent) {
@@ -841,15 +878,127 @@
     $('sheet').scrollTo({ top: 0, behavior: finished ? 'smooth' : 'auto' });
   }
 
-  const ICON_PLAY = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 5.5v21l17-10.5z"/></svg>';
-  const ICON_PAUSE = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="8" y="6" width="6" height="20" rx="1.5"/><rect x="18" y="6" width="6" height="20" rx="1.5"/></svg>';
-  // on=true: 재생 중(일시정지 아이콘), false: 멈춤/일시정지(재생 아이콘)
-  function setPlayButton(on) {
-    const b = $('playBtn');
-    b.innerHTML = on ? ICON_PAUSE : ICON_PLAY;
-    b.setAttribute('aria-label', on ? '일시정지' : (play.paused ? '이어서 재생' : '재생'));
-    b.classList.toggle('on', on);
+  // 화면 아래 안내: 지금 할 수 있는 노크 동작
+  function setPlayButton() { /* 재생 버튼이 없어졌다: 상태는 빨간 진행 바로 보인다 */ }
+
+  // ---------- 노크 조작: 기기를 톡 치면 가속도 센서가 알아챈다 ----------
+  // 1번 = 재생 / 일시정지 / 이어서 재생, 2번 = 새 악보. 센서를 못 쓰면 악보의 빈 곳을 톡 치는 것으로 대신한다
+  const KNOCK_MIN = 2.2, KNOCK_RATIO = 4, KNOCK_GAP = 110, KNOCK_WAIT = 450;
+  const knock = { ok: false, lp: null, noise: 0, last: 0, count: 0, hitAt: -1e9, asked: false };
+  function knockAct(n) {
+    if (n === 1) { if (play.paused) resumePlay(); else if (play.on) pausePlay(); else startPlay(); }
+    else if (n === 2) { if (play.on) stopPlay(false); } // 정지: 빨간 진행 바가 첫 마디로 돌아간다
+    else if (n === 3) newPiece(true); // 새 악보 (예전 새 악보 버튼 자리)
   }
+  function knockHit() { // 노크(또는 대신 톡) 한 번을 센다
+    const el = $('sheet'); el.classList.add('kn'); setTimeout(() => el.classList.remove('kn'), 140); // 노크가 잡혔다는 표시: 악보 테두리가 잠깐 밝아진다
+    // 기다리지 않고 바로 실행한다 (반응이 늦지 않게). 짧은 간격으로 이어서 치면 그 횟수의 동작으로 이어진다: 1번 재생·정지·이어서 재생 → 2번 정지 → 3번 새 악보
+    const now = performance.now();
+    knock.count = now - knock.hitAt > KNOCK_WAIT ? 1 : knock.count + 1;
+    knock.hitAt = now;
+    knockAct(knock.count);
+  }
+  function onMotion(e) {
+    const g = e.accelerationIncludingGravity;
+    if (!g || g.x == null) return;
+    knock.ok = true;
+    const cur = [g.x, g.y, g.z];
+    if (!knock.lp) { knock.lp = cur.slice(); return; }
+    let m = 0;
+    for (let k = 0; k < 3; k++) { knock.lp[k] = 0.9 * knock.lp[k] + 0.1 * cur[k]; m += (cur[k] - knock.lp[k]) ** 2; }
+    m = Math.sqrt(m); // 중력과 느린 움직임을 뺀 '톡' 성분
+    knock.noise = 0.98 * knock.noise + 0.02 * m;
+    const now = performance.now();
+    if (m > Math.max(KNOCK_MIN, knock.noise * KNOCK_RATIO) && now - knock.last > KNOCK_GAP) { knock.last = now; knockHit(); }
+  }
+  function initKnock() {
+    if (!window.DeviceMotionEvent) return;
+    window.addEventListener('devicemotion', onMotion); // 안드로이드는 권한 없이 바로 들어온다
+    const DM = window.DeviceMotionEvent;
+    if (typeof DM.requestPermission === 'function') { // 아이폰: 처음 한 번 손가락을 댄 순간에 권한을 묻는다 (허용하면 위 감시가 그대로 값을 받는다)
+      document.addEventListener('pointerdown', () => {
+        if (knock.asked) return; knock.asked = true;
+        try { const r = DM.requestPermission(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 권한을 못 물으면 톡으로 대신 */ }
+      }, { capture: true });
+    }
+  }
+
+  // ---- 페이지 터너: 악보 오른쪽 끝을 잡고 왼쪽으로 끌면 지금 악보가 접히며 뒤로 젖혀지고, 아래에 새 악보가 보인다 ----
+  function initPageTurn() {
+    const sheet = $('sheet'), stage = sheet.parentElement;
+    const edge = document.createElement('div'); edge.id = 'pgEdge'; edge.setAttribute('aria-hidden', 'true'); stage.appendChild(edge);
+    let t = null;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    function mk(cls, parent) { const d = document.createElement('div'); d.className = cls; parent.appendChild(d); return d; }
+    function paint() {
+      if (!t || !t.page) return;
+      const W = t.W, F = clamp(W + t.dx, 0, W); // 접히는 선(F)이 손가락을 따라간다
+      t.front.style.clipPath = 'inset(0 ' + (W - F) + 'px 0 0)';
+      t.flap.style.transform = 'translate3d(' + (2 * F) + 'px,0,0) scaleX(-1)';
+      t.flapIn.style.clipPath = 'inset(0 0 0 ' + F + 'px)';
+      t.back.style.left = F + 'px';
+      t.fold.style.left = F + 'px';
+      t.fold.style.opacity = (0.15 + 0.85 * clamp((W - F) / (W * 0.5), 0, 1)).toFixed(2);
+    }
+    function begin() {
+      const W = sheet.clientWidth, st = sheet.scrollTop;
+      const cl = () => { const c = sheet.cloneNode(true); c.removeAttribute('id'); c.classList.remove('kn'); c.classList.add('pgc'); return c; }; // svg의 id는 남긴다: #score 글자 스타일이 그대로 적용되도록
+      const wrap = mk('pgwrap', stage);
+      t.fold = mk('pgfold', wrap);
+      t.front = cl(); wrap.appendChild(t.front);
+      t.flap = mk('pgflap', wrap); t.flapIn = cl(); t.flap.appendChild(t.flapIn);
+      t.back = mk('pgback', t.flap);
+      t.front.scrollTop = st; t.flapIn.scrollTop = st;
+      t.saved = { piece: state.piece, prog: state.prog, progSig: state.progSig, bpm: state.bpm, tempoSig: state.tempoSig, genSig, top: st };
+      t.page = wrap; t.W = W;
+      // 재생 중이면 소리를 짧게 줄인 뒤 멈춘다 (갑자기 끊기는 소리가 나지 않게)
+      if (play.on && audio.master && audio.ctx) { try { audio.master.gain.cancelScheduledValues(0); audio.master.gain.setTargetAtTime(0.0001, audio.ctx.currentTime, 0.02); } catch (e) { /* 무시 */ } setTimeout(() => newPiece(true), 90); }
+      else newPiece(true); // 아래 페이지: 새 악보
+    }
+    function finish(done) {
+      if (!t) return;
+      const page = t.page, s = t.saved, from = t.dx, W = t.W;
+      const to = done ? -W : 0, t0 = performance.now(), dur = done ? 220 : 180;
+      t.anim = true; pageSound();
+      const cur = t;
+      (function step(now) {
+        const k = clamp((now - t0) / dur, 0, 1), e = 1 - Math.pow(1 - k, 3);
+        cur.dx = from + (to - from) * e; paint();
+        if (k < 1) return requestAnimationFrame(step);
+        page.remove();
+        if (!done && s) { // 놓은 자리가 모자라면 원래 악보로 되돌린다
+          state.piece = s.piece; state.prog = s.prog; state.progSig = s.progSig; state.bpm = s.bpm; state.tempoSig = s.tempoSig; genSig = s.genSig;
+          if (tdSyncHook) tdSyncHook(); refreshTempoUI();
+          layout && (layout.lastSys = -1); render(); sheet.scrollTop = s.top;
+        }
+        if (t === cur) t = null;
+      })(t0);
+    }
+    edge.addEventListener('pointerdown', e => {
+      if (t) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      t = { id: e.pointerId, x0: e.clientX, dx: 0, page: null, saved: null, W: 0, anim: false, vx: 0, lx: e.clientX, lt: performance.now() };
+      try { edge.setPointerCapture(e.pointerId); } catch (_) { /* 캡처 실패는 무시 */ }
+      e.preventDefault();
+    });
+    edge.addEventListener('pointermove', e => {
+      if (!t || t.anim || e.pointerId !== t.id) return;
+      const n = performance.now(); t.vx = (t.lx - e.clientX) / Math.max(1, n - t.lt); t.lx = e.clientX; t.lt = n;
+      const dx = Math.min(0, e.clientX - t.x0);
+      if (!t.page) { if (dx > -6) return; begin(); }
+      t.dx = dx; paint();
+    });
+    const up = e => {
+      if (!t || t.anim || e.pointerId !== t.id) return;
+      if (!t.page) { t = null; return; }
+      finish(t.dx < -t.W * 0.28 || (e.type === 'pointerup' && t.dx < -t.W * 0.12 && t.vx > 0.6));
+    };
+    edge.addEventListener('pointerup', up);
+    edge.addEventListener('pointercancel', up);
+  }
+  // 센서가 없을 때: 악보의 빈 곳 톡이 노크를 대신한다
+  function tapKnock() { if (!knock.ok) knockHit(); }
+  // 소리는 손가락을 댄 적이 있어야 켤 수 있어서, 첫 터치에 미리 켜 둔다 (그래야 노크로 시작해도 소리가 난다)
   function setStatus(t) { /* 상태 표시는 없앴다 */ }
 
   // ---------- 컨트롤 ----------
@@ -857,17 +1006,19 @@
   let pending = false;
   // 새 곡이 필요한지는 '값이 실제로 바뀌었는가'로 정한다: 지난 곡을 만든 설정과 같아지면(되돌리면) 다시 만들지 않는다
   let genSig = '';
-  const sigNow = () => JSON.stringify([state.key, state.level, state.style]);
+  const effStyle = () => (state.level === 4 ? state.style : null); // 작곡가는 Virtuoso에서만 쓴다
+  const sigNow = () => JSON.stringify([state.key, state.level, effStyle()]);
   const markPending = () => { pending = sigNow() !== genSig; };
   function applyPending() { if (pending) { pending = false; newPiece(false); } }
   // 칩을 누르면 그 항목의 컨트롤만 열린다. 모두 닫힐 때 바뀐 설정이 악보에 반영된다.
   // 설정창이 열려 있는 동안 제목·템포 글자를 반투명 판 위로 올린다: 사본을 위쪽 겹 위에 얹어 그대로 눌러 다른 설정으로 바꿀 수 있다
-  function buildCtlLayer() {
+  function buildCtlLayer() { try { buildCtlLayerInner(); } finally { syncStyleCtl(); } }
+  function buildCtlLayerInner() {
     const svg = $('score'), stage = $('drawer').parentElement; if (!svg) return;
     let L = document.getElementById('ctl');
     if (!L) {
       L = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); L.id = 'ctl'; stage.appendChild(L);
-      L.addEventListener('click', e => { const pp = e.target.closest('[data-p]'); if (pp) setDrawer(true, pp.dataset.p); });
+      L.addEventListener('click', e => { const pp = e.target.closest('[data-p]'); if (pp && !(pp.dataset.p === 'style' && state.level !== 4)) setDrawer(true, pp.dataset.p); });
     }
     const r = svg.getBoundingClientRect(), s = stage.getBoundingClientRect();
     L.style.left = (r.left - s.left) + 'px'; L.style.top = (r.top - s.top) + 'px';
@@ -968,6 +1119,7 @@
     const wasOpen = !drawer.hidden;
     if (open && !wasOpen) pausePlay();
     drawer.hidden = !open;
+    if (state.piece && state.piece.titleFull && state.piece.titleFull !== state.piece.titleParts) { layout && (layout.lastSys = -1); render(); } // 열릴 땐 작곡가 줄을 넣고, 닫힐 땐 뺀다
     $('score').classList.toggle('ctl-on', !!open);
     $('scrim').hidden = !open;
     const switching = open && wasOpen && drawer.dataset.open !== which;
@@ -1054,9 +1206,15 @@
     $('keyName').textContent = germanName(k);
   }
 
+  // 작곡가 이름 컨트롤은 Virtuoso에서만 켠다. 설정창에서 난이도를 바꾸는 즉시(곡이 새로 만들어지기 전에도) 흐리게 하고 눌러지지 않게 한다
+  function syncStyleCtl() {
+    const off = state.level !== 4;
+    document.querySelectorAll('#ctl [data-p="style"], #score [data-p="style"]').forEach(n => { if (off) n.setAttribute('data-off', ''); else n.removeAttribute('data-off'); });
+  }
   function refreshLevelUI() {
     const L = SR.LEVELS[state.level - 1];
     $('lvName').textContent = (L.special ? '✦ ' : '') + L.name; $('lvName').classList.toggle('gold', !!L.special);
+    syncStyleCtl();
     $('lvDesc').textContent = state.level === 4 && !state.style ? 'Virtuoso는 위에서 작곡가를 고르면 그 스타일로 만들어져요 (지금은 Player 수준)' : SR.LEVELS[state.level - 1].desc;
   }
   function refreshHandsUI() {
@@ -1076,7 +1234,8 @@
       if (vOver && hOver) ch.setAttribute('x', (+ch.getAttribute('x') + (tb.x + tb.width + 8 - cb.x)).toFixed(1));
     } catch (e) { /* 아직 그려지지 않음 */ }
   }
-  function addHitAreas() {
+  function addHitAreas() { try { addHitAreasInner(); } finally { syncStyleCtl(); } }
+  function addHitAreasInner() {
     avoidTempoChord();
     const svg = $('score'); if (!svg) return;
     svg.querySelectorAll('.thit, .tsh').forEach(r => r.remove());
@@ -1156,17 +1315,21 @@
       return;
     }
     // 조성·작곡가가 그대로고 난이도만 바뀐 경우엔 코드진행을 유지하고 음표만 새로 만든다. '새 악보' 버튼은 코드진행도 새로 만든다
-    const ks = JSON.stringify([state.key, state.style]);
+    const sty = effStyle();
+    const ks = JSON.stringify([state.key, sty]);
     const keep = !fresh && state.prog && state.progSig === ks;
     if (play.on) stopPlay(false);
-    state.piece = SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, state.style, keep ? state.prog : null);
+    state.piece = SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, sty, keep ? state.prog : null);
     state.prog = { degs: state.piece.bars.map(b => b.deg), tpl: state.piece.tpl }; state.progSig = ks; genSig = sigNow();
     const lvName = (state.level === 4 && !state.style) ? SR.LEVELS[2].name : SR.LEVELS[state.level - 1].name; // 작곡가 없이 Virtuoso면 Player 수준
-    state.piece.titleParts = (state.style ? [{ t: COMPOSER[state.style], p: 'style' }, { t: ' - ' }] : []).concat([{ t: lvName, p: 'level' }, { t: ' in ' }, { t: germanName(state.key), p: 'scale' }]);
+    const tRest = [{ t: lvName, p: 'level' }, { t: ' in ' }, { t: germanName(state.key), p: 'scale' }];
+    const tComp = state.style ? [{ t: COMPOSER[state.style], p: 'style' }, { t: ' - ' }] : [];
+    state.piece.titleFull = tComp.concat(tRest);                 // 설정창이 열려 있을 때 보이는 제목 (작곡가 줄 포함)
+    state.piece.titleParts = sty ? state.piece.titleFull : tRest; // 평소 악보의 제목: 작곡가는 Virtuoso에서만
     state.piece.title = state.piece.titleParts.map(x => x.t).join('');
     // 마에스트로: 참고한 원곡의 템포를 자동으로 설정 (같은 구간이면 사용자가 바꾼 템포를 유지)
     if (state.piece.bpm) {
-      const tk = JSON.stringify([state.key, state.style, state.piece.tpl]);
+      const tk = JSON.stringify([state.key, sty, state.piece.tpl]);
       if (tk !== state.tempoSig) { state.bpm = TEMPI[nearestTempo(state.piece.bpm)][1]; state.tempoSig = tk; if (tdSyncHook) tdSyncHook(); refreshTempoUI(); savePrefs(); }
     } else state.tempoSig = null;
     layout && (layout.lastSys = -1);
@@ -1276,10 +1439,12 @@
       wrap.style.setProperty('--cs', cf.size + 'px');
       cfRender(false);
     }
+    // 커버플로우 효과음: 소리 장치가 잠겨 있으면 먼저 새로 켠 뒤 낸다
+    const cfTick = () => { try { reviveAudio(); } catch (e) { /* 소리 없이 */ } tickSound('lp'); };
     let cfLast = mod(Math.round(cf.pos), NC);
     function cfRender(user) {
       const sz = cf.size, front = mod(Math.round(cf.pos), NC);
-      if (front !== cfLast) { cfLast = front; if (user) tickSound('lp'); }
+      if (front !== cfLast) { cfLast = front; if (user) cfTick(); }
       cards.forEach((el, i) => {
         let d = i - cf.pos; d -= NC * Math.round(d / NC); // -3 ~ 3 (원형)
         const ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
@@ -1378,17 +1543,8 @@
       const t = e.target.closest('.hit');
       if (t) { toggleHand(t.dataset.hand); return; }
       const pp = e.target.closest('[data-p]'); // 악보 위 제목 조각이나 템포를 누르면 그 설정이 열린다
-      if (pp) { setDrawer(true, pp.dataset.p); return; }
-      if (!(play.on && play.paused) || !layout) return; // 일시정지 중에만: 누른 마디로 빨간 바를 옮긴다
-      const r = $('score').getBoundingClientRect();
-      const x = e.clientX - r.left, y = e.clientY - r.top;
-      const { n, W, headerW, padX, sysH, pad, N } = layout;
-      const si = Math.floor((y - pad + 30) / sysH), c = Math.floor((x - padX - headerW) / W);
-      if (si < 0 || c < 0 || c >= n) return;
-      const bar = si * n + c;
-      if (bar >= SR.BARS) return;
-      play.seekBar = bar; play.gb = bar * N;
-      setCursor(bar * N, false);
+      if (pp) { if (!(pp.dataset.p === 'style' && state.level !== 4)) setDrawer(true, pp.dataset.p); return; }
+      tapKnock(); // 센서가 없을 때만: 악보의 빈 곳 톡이 노크를 대신한다
     });
 
     // ---- 템포 조그셔틀: 커버플로우와 같은 방식(무한 반복은 없음, 40~208 양 끝에서 멈춤) ----
@@ -1531,8 +1687,8 @@
     $('scrim').addEventListener('click', () => setDrawer(false));
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) setDrawer(false); });
 
-    $('playBtn').addEventListener('click', () => { if (play.paused) resumePlay(); else if (play.on) pausePlay(); else startPlay(); });
-    $('newBtn').addEventListener('click', () => newPiece(true));
+    initKnock();
+    initPageTurn();
 
     let resizeTimer = 0;
     const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 120); };
@@ -1543,24 +1699,25 @@
     setPlayButton(false);
     newPiece(true);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
-    // 앱을 켤 때마다: 작곡가 설정창을 열어 두어, 악보 위의 글자가 눌러서 바꾸는 컨트롤임을 알려 준다
+    // 앱을 켤 때마다: 난이도 설정창을 열어 두어, 악보 위의 글자가 눌러서 바꾸는 컨트롤임을 알려 준다
     // (저장소·캐시를 쓰지 않는다. 열림이 확인될 때까지 몇 번 다시 시도)
     {
       // 첫 화면의 제목·템포 글자가 자리 잡는 즉시(보통 첫 몇 프레임 안에) 연다. 글꼴이 늦게 로드돼 위치가 달라지면 다시 맞춘다
       let tries = 0, frames = 0;
       const laidOut = () => { const e = document.querySelector('#score text:not(.tsh)'), g = document.querySelector('#score g.tempo:not(.tsh)'); return !!e && !!g && e.getBoundingClientRect().bottom > 0 && g.getBoundingClientRect().bottom > 0; };
       const showIntro = () => {
-        setDrawer(true, 'style');
+        setDrawer(true, 'level');
         if ($('drawer').hidden && ++tries < 6) setTimeout(showIntro, 200);
       };
       const wait = () => { if (laidOut() || ++frames > 60) showIntro(); else requestAnimationFrame(wait); };
       wait();
-      const refit = () => { if (!$('drawer').hidden && $('drawer').dataset.open === 'style') setDrawer(true, 'style'); };
+      const refit = () => { if (!$('drawer').hidden && $('drawer').dataset.open === 'level') setDrawer(true, 'level'); };
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(refit, 150));
     }
   }
 
   window.SRApp = { state, render, toggleHand };
+  { const v = document.getElementById('ver'); if (v) { const b0 = v.textContent; setInterval(() => { v.textContent = b0 + ' ' + (audio.ctx ? audio.ctx.state : 'none') + (navigator.userActivation && navigator.userActivation.hasBeenActive ? ' act' : ' noact'); }, 250); } } // [임시 진단]
   init();
   // 첫 화면이 그려진 뒤에 피아노 음원을 받는다 (시작 속도를 위해)
   setTimeout(loadSamples, 1200);
