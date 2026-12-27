@@ -415,6 +415,20 @@
       audio.master.gain.setValueAtTime(0.0001, audio.ctx.currentTime);
       audio.master.gain.linearRampToValueAtTime(0.55, audio.ctx.currentTime + 0.05);
       comp.connect(audio.ctx.destination);
+      try { // 작은 홀 정도의 잔향을 살짝 더한다(생성한 임펄스 응답)
+        const ctx = audio.ctx, len = Math.floor(ctx.sampleRate * 1.8), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let c = 0; c < 2; c++) {
+          const d = ir.getChannelData(c); let lpv = 0;
+          for (let i = 0; i < len; i++) {
+            const t = i / ctx.sampleRate, k = 0.55 + 0.4 * Math.exp(-t * 2.2); // 시간이 갈수록 고음이 먼저 사라진다
+            lpv += k * ((Math.random() * 2 - 1) - lpv);
+            d[i] = lpv * Math.exp(-t * 3.3) * (i < 600 ? i / 600 : 1);
+          }
+        }
+        const conv = ctx.createConvolver(); conv.buffer = ir;
+        const wet = ctx.createGain(); wet.gain.value = 0.13;
+        comp.connect(conv); conv.connect(wet); wet.connect(ctx.destination);
+      } catch (e) { /* 잔향 없이 */ }
       const imag = new Float32Array([0, 1, 0.55, 0.32, 0.2, 0.12, 0.07, 0.045, 0.03]);
       const real = new Float32Array(imag.length);
       audio.wave = audio.ctx.createPeriodicWave(real, imag);
@@ -423,7 +437,66 @@
     return true;
   }
 
+  // ---- 피아노 음원: 샐러맨더 그랜드 피아노(야마하 C5, CC BY 3.0) 실제 녹음 샘플. 단3도 간격 30개를 받아 가까운 음에서 음높이만 옮겨 쓴다.
+  // 샘플이 아직 로드 전이면 아래 합성음(synthNote)으로 대신 낸다.
+  const samples = []; // { midi, buf }
+  (function listSamples() {
+    const base = { C: 0, Ds: 3, Fs: 6, A: 9 };
+    const push = (n, o) => samples.push({ name: n + o, midi: 12 * (o + 1) + base[n], buf: null });
+    push('A', 0);
+    for (let o = 1; o <= 7; o++) ['C', 'Ds', 'Fs', 'A'].forEach(n => push(n, o));
+    push('C', 8);
+    samples.sort((x, y) => x.midi - y.midi);
+  })();
+  function loadSamples() {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OAC) return;
+    const dec = new OAC(1, 1, 44100); // 소리를 내지 않고 디코딩만 하는 문맥. 만들어진 버퍼는 다른 문맥에서도 쓸 수 있다
+    samples.forEach(s => {
+      fetch('samples/' + s.name + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(ab => new Promise((ok, no) => {
+        const p = dec.decodeAudioData(ab, ok, no); if (p && p.then) p.then(ok, no);
+      })).then(buf => {
+        // 음마다 녹음 크기가 달라서, 처음 0.5초의 세기를 같게 맞춘다
+        const d = buf.getChannelData(0), n = Math.min(d.length, 22050);
+        let e = 0; for (let i = 0; i < n; i++) e += d[i] * d[i];
+        const rms = Math.sqrt(e / Math.max(1, n));
+        s.norm = rms > 0 ? 0.09 / rms : 1;
+        s.buf = buf;
+      }).catch(() => { /* 못 받으면 합성음으로 */ });
+    });
+  }
+  function nearestSample(midi) {
+    let best = null, bd = 99;
+    for (const s of samples) { if (!s.buf) continue; const d = Math.abs(s.midi - midi); if (d < bd) { bd = d; best = s; } }
+    return bd <= 2 ? best : null; // 반음 2개 안쪽으로만 옮겨 쓴다(그보다 멀면 합성음)
+  }
   function playNote(midi, when, durSec, vel) {
+    const s = nearestSample(midi);
+    if (!s) { synthNote(midi, when, durSec, vel); return; }
+    const ctx = audio.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = s.buf;
+    src.playbackRate.value = Math.pow(2, (midi - s.midi) / 12);
+    const lp = ctx.createBiquadFilter(); // 약하게 치면 어두운 소리
+    lp.type = 'lowpass'; lp.frequency.value = Math.min(18000, 2200 + 24000 * vel);
+    const g = ctx.createGain();
+    const peak = Math.min(1.2, vel * 3.4 * s.norm);
+    const end = when + durSec;
+    g.gain.setValueAtTime(peak, when);
+    g.gain.setValueAtTime(peak, Math.max(when, end - 0.02));
+    g.gain.setTargetAtTime(0.0001, end, 0.09); // 건반을 떼면 댐퍼가 내려온다
+    src.connect(lp); lp.connect(g);
+    let out = g;
+    if (ctx.createStereoPanner) { // 낮은 음은 왼쪽, 높은 음은 오른쪽으로 살짝
+      const pn = ctx.createStereoPanner(); pn.pan.value = Math.max(-0.4, Math.min(0.4, (midi - 60) / 60));
+      g.connect(pn); out = pn;
+    }
+    out.connect(audio.master);
+    src.start(when);
+    src.stop(end + 0.7);
+  }
+
+  function synthNote(midi, when, durSec, vel) {
     const ctx = audio.ctx;
     const f = 440 * Math.pow(2, (midi - 69) / 12);
     const osc = ctx.createOscillator();
@@ -442,6 +515,67 @@
     osc.connect(lp); lp.connect(g); g.connect(audio.master);
     osc.start(when);
     osc.stop(when + durSec + 0.2);
+  }
+
+  // 스케일 컨트롤 미리듣기: 건반을 누르면 그 음, 장/단조를 바꾸면 그 으뜸음의 3화음
+  const LPC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function tonicMidi(k) {
+    const pc = (LPC[k.letter] + (k.accidental === 'sharp' ? 1 : k.accidental === 'flat' ? -1 : 0) + 12) % 12;
+    const m = 60 + pc;
+    return m > 66 ? m - 12 : m; // G3~F♯4 사이로 맞춘다
+  }
+  function previewNotes(midis) {
+    if (play.on) stopPlay(false); // 설정을 바꾸면 어차피 새 곡이 된다: 재생(일시정지 포함)을 정리하고 미리듣기
+    if (!ensureAudio()) return;
+    const go = () => { const t = audio.ctx.currentTime + 0.06; midis.forEach(m => playNote(m, t, 1.2, 0.4)); };
+    if (audio.ctx.state === 'running') go(); else audio.ctx.resume().then(go, go);
+  }
+  function previewKey(k) { previewNotes([tonicMidi(k)]); }
+  function previewTriad(k) { const r = tonicMidi(k); previewNotes([r, r + (k.mode === 'minor' ? 3 : 4), r + 7]); }
+
+  // ---- 컨트롤을 넘길 때 나는 소리(합성): 'pod' = 아이팟 클릭 휠의 짧고 또렷한 "딱", 'wheel' = 아이폰 시간 선택 휠의 부드러운 "톡"
+  const tk = { last: 0, noise: null, nctx: null };
+  function tickSound(kind) {
+    const ctx = audio.ctx;
+    if (!ctx || ctx.state !== 'running' || !audio.master) return;
+    const now = performance.now();
+    if (now - tk.last < 45) return; // 아주 빠르게 넘길 때 소리가 뭉개지지 않게
+    tk.last = now;
+    if (tk.nctx !== ctx) { // 짧은 잡음 조각(한 번만 만든다)
+      const n = Math.floor(ctx.sampleRate * 0.14), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      tk.noise = b; tk.nctx = ctx;
+    }
+    const t = ctx.currentTime + 0.005;
+    if (kind === 'lp') { // 음반 한 장을 넘기는 "사락": 앞의 "사라락"과 같은 부드러운 종이 스치는 소리, 조각만 2개로 줄였다
+      for (let i = 0; i < 2; i++) {
+        const gt = t + i * 0.03 + Math.random() * 0.008, dur = 0.04 + Math.random() * 0.02;
+        const ns = ctx.createBufferSource(); ns.buffer = tk.noise;
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700 + Math.random() * 1900; bp.Q.value = 0.7;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4800;
+        const g = ctx.createGain();
+        const peak = (0.14 + Math.random() * 0.1) * (1 - i * 0.15);
+        g.gain.setValueAtTime(0.0001, gt); g.gain.linearRampToValueAtTime(peak, gt + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, gt + dur);
+        ns.connect(bp); bp.connect(lp); lp.connect(g); g.connect(audio.master);
+        ns.start(gt, Math.random() * 0.09, dur + 0.01);
+      }
+      return;
+    }
+    const pod = kind === 'pod';
+    const ns = ctx.createBufferSource(); ns.buffer = tk.noise;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = pod ? 3600 : 1700; bp.Q.value = pod ? 1.1 : 2.2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(pod ? 0.55 : 0.4, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + (pod ? 0.012 : 0.02));
+    ns.connect(bp); bp.connect(ng); ng.connect(audio.master);
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(pod ? 2300 : 520, t); o.frequency.exponentialRampToValueAtTime(pod ? 1500 : 300, t + 0.02);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(pod ? 0.18 : 0.3, t); og.gain.exponentialRampToValueAtTime(0.0001, t + (pod ? 0.02 : 0.035));
+    o.connect(og); og.connect(audio.master);
+    ns.start(t); ns.stop(t + 0.04); o.start(t); o.stop(t + 0.05);
+  }
+  function armTick(el) { // 손가락을 댄 순간(제스처)에 소리를 켠다. 재생 중이던 곡은 설정을 바꾸면 어차피 새 곡이 되므로 정리한다
+    el.addEventListener('pointerdown', () => { if (play.on) stopPlay(false); ensureAudio(); }, { capture: true });
   }
 
   function click(when, accent) {
@@ -667,6 +801,39 @@
     // 제목 조각의 누름 영역은 악보 쪽 것을 그대로 복사한다
     svg.querySelectorAll(':scope > .thit').forEach(n => L.appendChild(n.cloneNode(true)));
   }
+  // 설정 컨트롤 4개의 높이를 같게 맞춘다: 가장 높은 컨트롤(작곡가)을 기준으로 나머지는 가운데 영역을 늘려 채운다
+  let drawerFixW = 0, layoutHook = null;
+  function fixDrawerHeight() {
+    const dr = $('drawer');
+    if (dr.hidden) return;
+    if (dr.clientWidth !== drawerFixW) {
+      const keep = dr.dataset.open, maxH0 = dr.style.maxHeight;
+      dr.style.maxHeight = 'none'; dr.style.removeProperty('--ph');
+      const ps = $('drawer').querySelector('.p-scale'); ps.style.setProperty('--kx', '0px');
+      const sd = $('styleDesc'), ld = $('lvDesc'), sdT = sd.textContent, ldT = ld.textContent;
+      const levelDescs = SR.LEVELS.map(L => L.desc).concat('Maestro는 위에서 작곡가를 고르면 그 스타일로 만들어져요 (지금은 Player 수준)');
+      // 설명 글 자리는 가장 긴 설명 기준으로 고정(설명이 짧아도 아래 여백이 변하지 않게)
+      const descMax = (panel, el, texts) => {
+        dr.dataset.open = panel; el.style.minHeight = ''; let m = 0;
+        texts.forEach(t => { el.textContent = t; m = Math.max(m, el.getBoundingClientRect().height); });
+        el.style.minHeight = Math.ceil(m) + 'px';
+      };
+      descMax('style', sd, Object.values(SD)); descMax('level', ld, levelDescs);
+      sd.textContent = sdT; ld.textContent = ldT;
+      const nat = {}; let H = 0;
+      ['style', 'level', 'scale', 'tempo'].forEach(k => {
+        dr.dataset.open = k;
+        nat[k] = Math.ceil(dr.querySelector('.p-' + k).getBoundingClientRect().height);
+        H = Math.max(H, nat[k]);
+      });
+      dr.style.setProperty('--ph', H + 'px');
+      ps.style.setProperty('--kx', Math.max(0, H - nat.scale) + 'px'); // 남는 높이는 건반 길이로
+      dr.dataset.open = keep; dr.style.maxHeight = maxH0;
+      drawerFixW = dr.clientWidth;
+    }
+    if (layoutHook) layoutHook();
+  }
+  window.addEventListener('resize', () => { drawerFixW = 0; });
   function setDrawer(open, which) {
     const drawer = $('drawer');
     const wasOpen = !drawer.hidden;
@@ -687,6 +854,7 @@
         top = Math.min(top, Math.round(st.height * 0.5));
       } catch (e) { /* 기본 위치 */ }
       drawer.style.top = top + 'px'; drawer.style.maxHeight = `calc(100% - ${top + 8}px)`;
+      fixDrawerHeight();
       $('scrim').style.top = '0px'; // 위쪽 제목·템포 영역도 같은 반투명 판으로 덮는다
       drawer.scrollTop = 0;
       buildCtlLayer();
@@ -700,7 +868,7 @@
       html += `<button type="button" class="wk" data-letter="${l}" style="left:calc(var(--kw) * ${i})" aria-label="${l}">${l}</button>`;
     });
     [0, 1, 3, 4, 5].forEach(j => {
-      html += `<button type="button" class="bk" data-j="${j}" style="left:calc(var(--kw) * ${j + 1} - var(--kw) * 0.33)" aria-disabled="true"></button>`;
+      html += `<button type="button" class="bk" data-j="${j}" style="left:calc(var(--kw) * ${j + 1} - var(--kw) * 0.29)" aria-disabled="true"></button>`;
     });
     kb.innerHTML = html;
   }
@@ -716,16 +884,17 @@
     return s + (k.mode === 'major' ? '-dur' : '-moll');
   }
 
+  const SD = {
+    bach: '푸가·인벤션 / 대위법(주제 제시와 응답, 반진행, 스트레토) / 독립된 두 성부 / 딸림음 페달포인트',
+    mozart: '알베르티 베이스 / 음계 진행과 장식 / 순수한 3화음 중심의 고전 소나타 진행',
+    beethoven: '짧은 모티프의 발전 / 옥타브·지속음·분산화음 반주 / I–V 대비가 강한 소나타 진행',
+    schubert: '노래 같은 선율(리트) / 장·단조 차용화음 / 왼손 동음 화음연타·분산화음 반주',
+    chopin: '녹턴(넓은 아르페지오) / 왈츠 반주 / 서정적 선율과 풍부한 화성',
+    evans: 'ii–V–I 재즈 진행 / 9·11·13 텐션과 얼터드 화음 / 근음 없는 왼손 보이싱'
+  };
+
   function refreshStyleUI() {
     $('styleTitle').textContent = state.style ? COMPOSER[state.style] : '—';
-    const SD = {
-      bach: '푸가·인벤션 / 대위법(주제 제시와 응답, 반진행, 스트레토) / 독립된 두 성부 / 딸림음 페달포인트',
-      mozart: '알베르티 베이스 / 음계 진행과 장식 / 순수한 3화음 중심의 고전 소나타 진행',
-      beethoven: '짧은 모티프의 발전 / 옥타브·지속음·분산화음 반주 / I–V 대비가 강한 소나타 진행',
-      schubert: '노래 같은 선율(리트) / 장·단조 차용화음 / 왼손 동음 화음연타·분산화음 반주',
-      chopin: '녹턴(넓은 아르페지오) / 왈츠 반주 / 서정적 선율과 풍부한 화성',
-      evans: 'ii–V–I 재즈 진행 / 9·11·13 텐션과 얼터드 화음 / 근음 없는 왼손 보이싱'
-    };
     $('styleDesc').textContent = state.style ? SD[state.style] : '';
   }
 
@@ -859,16 +1028,19 @@
     buildKeyboard();
     // ---- 레벨: 좌우로 움직이는 커버플로우 (인류 진화 그림 4컷) (정면 카드가 선택된 레벨) ----
     const ldial = $('levels'), NL = SR.LEVELS.length;
-    ldial.innerHTML = SR.LEVELS.map((l, i) => `<div class="lc${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}"><img src="evo/${i + 1}.png" alt="${l.name}" draggable="false"></div>`).join('');
+    ldial.innerHTML = SR.LEVELS.map((l, i) => `<div class="lc${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}"><div class="lface"><img src="evo/${i + 1}.png" alt="${l.name}" draggable="false"></div><div class="refl" aria-hidden="true"><img src="evo/${i + 1}.png" alt="" draggable="false"></div></div>`).join('');
     const lcs = [...ldial.querySelectorAll('.lc')];
     const ld = { pos: state.level - 1, target: state.level - 1, raf: 0, drag: null };
+    armTick(ldial);
     const clampL = x => Math.max(0, Math.min(NL - 1, x));
+    let ldLast = Math.round(clampL(ld.pos));
     function ldRender(user) {
       const front = Math.round(clampL(ld.pos));
+      if (front !== ldLast) { ldLast = front; if (user) tickSound('lp'); }
       lcs.forEach((el, i) => {
         const d = i - ld.pos, ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
-        const y = ad <= 1 ? d * 84 : sg * (84 + (ad - 1) * 40);
-        el.style.transform = `translateX(${y.toFixed(1)}px) translateZ(${(-c1 * 80).toFixed(1)}px) rotateY(${(-Math.max(-1, Math.min(1, d)) * 45).toFixed(1)}deg) scale(${(1 - 0.12 * c1).toFixed(3)})`;
+        const K = ld.k || 1, y = ad <= 1 ? d * 84 * K : sg * (84 * K + (ad - 1) * 40 * K);
+        el.style.transform = `translateX(${y.toFixed(1)}px) translateZ(${(-c1 * 80 * K).toFixed(1)}px) rotateY(${(-Math.max(-1, Math.min(1, d)) * 45).toFixed(1)}deg) scale(${(1 - 0.12 * c1).toFixed(3)})`;
         el.style.zIndex = String(100 - Math.round(ad * 10));
         el.style.opacity = ad <= 2 ? '1' : String(Math.max(0, 3 - ad));
         el.style.setProperty('--dim', (ad < 0.5 ? 0 : 0.35 * c1).toFixed(2));
@@ -891,7 +1063,7 @@
       };
       ld.raf = requestAnimationFrame(step);
     }
-    const ldSpacing = 84;
+    const ldSpacing = 84; const ldSp = () => 84 * (ld.k || 1);
     ldial.addEventListener('pointerdown', e => {
       cancelAnimationFrame(ld.raf);
       ld.drag = { y: e.clientX, pos: ld.pos, moved: false, ly: e.clientX, lt: performance.now(), v: 0, card: e.target.closest('.lc') };
@@ -905,14 +1077,14 @@
       const now = performance.now();
       g.v = 0.8 * g.v + 0.2 * ((e.clientX - g.ly) / Math.max(1, now - g.lt));
       g.ly = e.clientX; g.lt = now;
-      ld.pos = clampL(g.pos - dy / ldSpacing);
+      ld.pos = clampL(g.pos - dy / ldSp());
       ldRender(true);
     });
     const ldEnd = () => {
       const g = ld.drag; if (!g) return;
       ld.drag = null; ldial.classList.remove('drag');
       if (g.moved) {
-        let vel = performance.now() - g.lt > 90 ? 0 : -g.v / ldSpacing; // 칸/ms
+        let vel = performance.now() - g.lt > 90 ? 0 : -g.v / ldSp(); // 칸/ms
         if (Math.abs(vel) > 0.0006) {
           let last = performance.now();
           const glide = () => {
@@ -948,11 +1120,11 @@
       const b = e.target.closest('.bk');
       if (w) {
         state.key = { letter: w.dataset.letter, accidental: 'none', mode: state.key.mode };
-        keyChanged();
+        keyChanged(); previewKey(state.key);
       } else if (b && b.getAttribute('aria-disabled') !== 'true') {
         const [l, acc] = SR.BLACK_KEYS[state.key.mode][+b.dataset.j];
         state.key = { letter: l, accidental: acc, mode: state.key.mode };
-        keyChanged();
+        keyChanged(); previewKey(state.key);
       }
     });
     const setMode = m => {
@@ -965,7 +1137,7 @@
         if (j >= 0) { const [l, ac] = SR.BLACK_KEYS[m][j]; nk = { letter: l, accidental: ac, mode: m }; }
       }
       state.key = SR.normalizeKey(nk);
-      keyChanged();
+      keyChanged(); previewTriad(state.key);
     };
     const body = $('kbody');
     const flip = () => setMode(state.key.mode === 'major' ? 'minor' : 'major');
@@ -977,6 +1149,7 @@
     wrap.innerHTML = ids.map(id => `<div class="cs" role="option" data-style="${id}" aria-label="${COMPOSER[id]}" title="${COMPOSER[id]}"><div class="fl"><div class="face off"><img src="faces/${id}.png" alt="" draggable="false"></div><div class="face on"><img src="faces/${id}_on.png" alt="" draggable="false"></div></div><div class="refl"><img class="off" src="faces/${id}.png" alt=""><img class="on" src="faces/${id}_on.png" alt=""></div></div>`).join('');
     const cards = [...wrap.querySelectorAll('.cs')];
     const cf = { pos: Math.max(0, ids.indexOf(state.style)), target: 0, raf: 0, size: 140, drag: null };
+    armTick(wrap);
     cf.target = cf.pos;
     const mod = (x, m) => ((x % m) + m) % m;
     function cfLayout() {
@@ -986,8 +1159,10 @@
       wrap.style.setProperty('--cs', cf.size + 'px');
       cfRender(false);
     }
+    let cfLast = mod(Math.round(cf.pos), NC);
     function cfRender(user) {
       const sz = cf.size, front = mod(Math.round(cf.pos), NC);
+      if (front !== cfLast) { cfLast = front; if (user) tickSound('lp'); }
       cards.forEach((el, i) => {
         let d = i - cf.pos; d -= NC * Math.round(d / NC); // -3 ~ 3 (원형)
         const ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
@@ -1103,7 +1278,21 @@
     const tdial = $('tdial'), NT = TEMPI.length;
     tdial.innerHTML = TEMPI.map((t, i) => `<div class="tc" role="option" data-i="${i}" aria-label="${t[0]} ${t[1]}"><span class="tn">${t[0]}</span><span class="tv"><svg class="qn" viewBox="0 0 14 22" width="11" height="17" aria-label="4분음표" role="img"><ellipse cx="5" cy="17" rx="4.6" ry="3.4" transform="rotate(-20 5 17)" fill="currentColor"/><line x1="9.1" y1="16" x2="9.1" y2="2" stroke="currentColor" stroke-width="1.6"/></svg>=${t[1]}</span></div>`).join('');
     const tcs = [...tdial.querySelectorAll('.tc')];
-    const td = { pos: nearestTempo(state.bpm), target: 0, raf: 0, w: 100, drag: null, barMode: false };
+    const td = { pos: nearestTempo(state.bpm), target: 0, raf: 0, w: 100, drag: null, barMode: false, sp: 32 };
+    armTick(tdial);
+    layoutHook = () => { // 설정창 높이가 정해진 뒤, 보이는 컨트롤의 가운데 영역 크기에 카드·글자 간격을 맞춘다
+      const lh = ldial.clientHeight;
+      if (lh) {
+        const ch = Math.max(100, Math.floor((lh - 14) / 1.36)), cw = Math.round(ch * 0.68);
+        ldial.style.setProperty('--lh', ch + 'px'); ldial.style.setProperty('--lw', cw + 'px');
+        ld.k = cw / 80; ldRender(false);
+      }
+      const th = tdial.clientHeight;
+      if (th) { // 위아래로 영문 템포명이 3개씩 보이게(총 7줄) 간격을 정한다
+        td.sp = Math.max(24, Math.min(34, Math.floor(th / 7)));
+        tdial.style.setProperty('--sp', td.sp + 'px'); tdRender(false);
+      }
+    };
     td.target = td.pos;
     const clampT = x => Math.max(0, Math.min(NT - 1, x));
     function tdLayout() {
@@ -1112,13 +1301,15 @@
       tdial.style.setProperty('--tw', td.w + 'px');
       tdRender(false);
     }
+    let tdLast = Math.round(clampT(td.pos));
     function tdRender(user) {
       const front = Math.round(clampT(td.pos));
+      if (front !== tdLast) { tdLast = front; if (user) tickSound('wheel'); }
       tcs.forEach((el, i) => {
         const d = i - td.pos, ad = Math.abs(d);
-        el.style.transform = `translateY(${(d * 32).toFixed(1)}px) scale(${(ad < 1 ? 1.12 - 0.12 * ad : 1 - 0.06 * Math.min(ad - 1, 2)).toFixed(3)})`;
+        el.style.transform = `translateY(${(d * td.sp).toFixed(1)}px) scale(${(ad < 1 ? 1.12 - 0.12 * ad : 1 - 0.06 * Math.min(ad - 1, 2)).toFixed(3)})`;
         el.style.zIndex = String(100 - Math.round(ad * 10));
-        el.style.opacity = ad <= 0.5 ? '1' : String(Math.max(0, 0.62 - 0.2 * (ad - 0.5)).toFixed(2));
+        el.style.opacity = ad <= 0.5 ? '1' : String(Math.max(0, ad <= 3 ? 0.66 - 0.1 * (ad - 0.5) : 0.41 - 0.5 * (ad - 3)).toFixed(2)); // 위아래 끝 글자도 알아볼 수 있게
         el.classList.toggle('front', i === front);
         el.setAttribute('aria-selected', String(i === front));
       });
@@ -1143,7 +1334,7 @@
       };
       td.raf = requestAnimationFrame(step);
     }
-    const tdSpacing = () => 32;
+    const tdSpacing = () => td.sp;
     // 진행 막대를 직접 움직이면 템포가 바로 바뀌고, 가장 가까운 빠르기말 카드가 정면으로 온다
     const tbw = $('tbarw');
     const posOf = v => { let i = 0; while (i < NT - 2 && v >= TEMPI[i + 1][1]) i++; return i + (v - TEMPI[i][1]) / (TEMPI[i + 1][1] - TEMPI[i][1]); };
@@ -1238,4 +1429,5 @@
 
   window.SRApp = { state, render, toggleHand };
   init();
+  loadSamples();
 })();

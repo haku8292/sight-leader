@@ -113,8 +113,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 }
 @keyframes pop { from { opacity: 0; transform: translateX(-50%) translateY(-8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 .drawer[hidden] { display: none; }
-.drawer > .panel { display: none; }
-.drawer[data-open="style"] > .p-style, .drawer[data-open="scale"] > .p-scale, .drawer[data-open="level"] > .p-level, .drawer[data-open="tempo"] > .p-tempo { display: block; }
+.drawer > .panel { display: none; box-sizing: border-box; min-height: var(--ph, 0px); }
+.drawer[data-open="style"] > .p-style, .drawer[data-open="scale"] > .p-scale, .drawer[data-open="level"] > .p-level, .drawer[data-open="tempo"] > .p-tempo { display: flex; flex-direction: column; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
 .panel h2 { margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; line-height: 1.3; }
 .panel h2 .hl { font-size: 18px; font-weight: 700; color: var(--text); }
@@ -156,12 +156,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .cs img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; -webkit-user-drag: none; }
 .keybox { display: flex; justify-content: center; padding: 6px 0 12px; }
 .p-scale { --kw: clamp(36px, calc((100vw - 80px) / 8), 92px); }
-.kb { position: relative; width: calc(var(--kw) * 7); height: calc(var(--kw) * 2.3); flex: none; }
+.p-scale { --kx: 0px; }
+.kb { position: relative; width: calc(var(--kw) * 7); height: calc(var(--kw) * 2.3 + var(--kx)); flex: none; }
 /* 건반 위쪽의 어두운 펠트(키 슬립) */
 .kb::before { content: ""; position: absolute; left: -3px; right: -3px; top: -7px; height: 9px; border-radius: 3px 3px 0 0; z-index: 3; pointer-events: none;
   background: linear-gradient(180deg, #4a1014 0%, #7a1c22 55%, #2a0a0d 100%); box-shadow: 0 2px 3px rgba(0,0,0,.5); }
 .wk {
-  position: absolute; top: 0; height: calc(var(--kw) * 2.3); width: var(--kw); padding: 0 0 calc(var(--kw) * .12); margin: 0;
+  position: absolute; top: 0; height: calc(var(--kw) * 2.3 + var(--kx)); width: var(--kw); padding: 0 0 calc(var(--kw) * .12); margin: 0;
   background: linear-gradient(180deg, #d9dde4 0%, #fdfdfe 14%, #f6f7f9 70%, #e4e7ec 100%);
   color: #2a3340; border: 0; border-left: 1px solid #b7bfca; border-right: 1px solid #c3cad4; border-radius: 0 0 6px 6px;
   display: flex; align-items: flex-end; justify-content: center;
@@ -177,7 +178,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   box-shadow: 0 1px 0 #7fa8a2, 0 2px 3px rgba(0,0,0,.35), inset 0 6px 8px rgba(0,0,0,.18), inset 0 -2px 3px rgba(255,255,255,.25);
 }
 .bk {
-  position: absolute; top: 0; height: calc(var(--kw) * 1.42); width: calc(var(--kw) * 0.66); z-index: 2; padding: 0 0 6px; margin: 0;
+  position: absolute; top: 0; height: calc((var(--kw) * 2.3 + var(--kx)) * 0.63); width: calc(var(--kw) * 0.58); z-index: 2; padding: 0 0 6px; margin: 0;
   background: linear-gradient(180deg, #4b535f 0%, #1a1f27 9%, #0c0f14 78%, #1b2028 100%);
   border: 0; border-radius: 0 0 5px 5px; color: #e9eef5; font-size: clamp(11px, calc(var(--kw) * .22), 18px); font-weight: 600;
   display: flex; align-items: flex-end; justify-content: center; transform: translateY(0);
@@ -211,14 +212,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .lv.special { border-color: #d9b45a; color: #f3d98a; }
 .lv.special[aria-pressed="true"] { background: #d9b45a; color: #2a2008; border-color: #d9b45a; }
 .lv[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.ldial { position: relative; height: 148px; perspective: 700px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; }
+.ldial { position: relative; flex: 1 1 auto; min-height: 148px; perspective: 700px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; }
 .ldial.drag { cursor: grabbing; }
 .ldial:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 12px; }
-.lc { position: absolute; left: 50%; top: 50%; width: 80px; height: 118px; margin: -59px 0 0 -40px; border-radius: 12px; background: #fff; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.1); will-change: transform; }
-.lc img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; -webkit-user-drag: none; }
-.lc::after { content: ""; position: absolute; inset: 0; background: #000; opacity: var(--dim, 0); pointer-events: none; }
-.lc.front { box-shadow: 0 0 0 3px var(--accent); }
-.lc.special.front { box-shadow: 0 0 0 3px #d9b45a; }
+.lc { position: absolute; left: 50%; top: 4px; width: var(--lw, 80px); height: var(--lh, 118px); margin: 0 0 0 calc(var(--lw, 80px) / -2); will-change: transform; }
+.lc .lface { position: absolute; inset: 0; border-radius: 12px; background: #fff; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.1); }
+.lc .lface img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; -webkit-user-drag: none; }
+.lc .lface::after { content: ""; position: absolute; inset: 0; background: #000; opacity: var(--dim, 0); pointer-events: none; }
+.lc.front .lface { box-shadow: 0 0 0 3px var(--accent); }
+.lc.special.front .lface { box-shadow: 0 0 0 3px #d9b45a; }
+/* 아래로 비치는 반사: 작곡가 카드와 같은 비율(높이 36%, 투명도 22%→0) */
+.lc .refl { position: absolute; left: 0; width: 100%; top: calc(100% + 3px); height: 36%; overflow: hidden; transform: scaleY(-1); pointer-events: none;
+  -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,.22), rgba(0,0,0,0) 92%); mask-image: linear-gradient(to top, rgba(0,0,0,.22), rgba(0,0,0,0) 92%); }
+.lc .refl img { position: absolute; left: 0; bottom: 0; width: 100%; height: 277.8%; object-fit: contain; background: #fff; border-radius: 12px; }
+.lc .refl::after { content: ""; position: absolute; inset: 0; background: #000; opacity: var(--dim, 0); }
 .lvdesc { margin: 0 0 8px; color: var(--muted); font-size: 13px; min-height: 20px; }
 #bpmText { font-variant-numeric: tabular-nums; }
 #bpmText .qn { vertical-align: -3px; margin-right: 1px; }
@@ -228,14 +235,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .tbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: #6b7687; }
 .tbar b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid #6b7687; left: 0; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .tbarl { display: flex; justify-content: space-between; margin-top: 4px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.tdial { position: relative; height: 160px; margin-top: 8px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 78%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 78%, transparent 100%); }
+.tdial { --sp: 32px; position: relative; flex: 1 1 auto; min-height: 160px; margin-top: 8px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 9%, #000 91%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 9%, #000 91%, transparent 100%); }
 .tdial.drag { cursor: grabbing; }
 .tdial:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 12px; }
 .tdial.locked { opacity: .45; pointer-events: none; }
 .tdial::before, .tdial::after { content: ""; position: absolute; left: 12%; right: 12%; height: 1px; border-radius: 1px; background: #4b5566; opacity: .9; pointer-events: none; z-index: 200; }
-.tdial::before { top: calc(50% - 20px); }
-.tdial::after { top: calc(50% + 18px); }
-.tc { position: absolute; left: 0; right: 0; top: 50%; height: 32px; margin-top: -16px; display: flex; align-items: baseline; justify-content: center; gap: 10px; line-height: 32px; color: #6a7586; will-change: transform, opacity; }
+.tdial::before { top: calc(50% - var(--sp) * .62); }
+.tdial::after { top: calc(50% + var(--sp) * .56); }
+.tc { position: absolute; left: 0; right: 0; top: 50%; height: var(--sp); margin-top: calc(var(--sp) / -2); display: flex; align-items: baseline; justify-content: center; gap: 10px; line-height: var(--sp); color: #6a7586; will-change: transform, opacity; }
 .tc .tn { font-size: 17px; font-weight: 600; }
 .tc .tv svg { vertical-align: -2px; margin-right: 1px; }
 .tc .tv { display: none; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -295,7 +302,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612270843'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612270944'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -304,7 +311,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612270843"></script>
-<script src="app.js?v=202612270843"></script>
+<script src="engine.js?v=202612270944"></script>
+<script src="app.js?v=202612270944"></script>
 </body>
 </html>
