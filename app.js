@@ -923,15 +923,18 @@
     }
   }
 
-  // ---- 페이지 터너: 악보 오른쪽 끝을 잡고 왼쪽으로 끌면 지금 악보가 접히며 뒤로 젖혀지고, 아래에 새 악보가 보인다 ----
+  // ---- 페이지 터너 ----
+  // 가장자리(오른쪽 띠): 세로 접힘선이 손가락을 따라가며 넘어간다.
+  // 오른쪽 위 모서리: 잡은 모서리와 손가락 위치의 수직이등분선이 접힘선이 되어 대각선으로 접혀 넘어간다.
   function initPageTurn() {
     const sheet = $('sheet'), stage = sheet.parentElement;
-    const edge = document.createElement('div'); edge.id = 'pgEdge'; edge.setAttribute('aria-hidden', 'true'); stage.appendChild(edge);
+    const mkEl = (id) => { const d = document.createElement('div'); d.id = id; d.setAttribute('aria-hidden', 'true'); stage.appendChild(d); return d; };
+    const edge = mkEl('pgEdge'), corner = mkEl('pgCorner');
     let t = null;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     function mk(cls, parent) { const d = document.createElement('div'); d.className = cls; parent.appendChild(d); return d; }
-    function paint() {
-      if (!t || !t.page) return;
+    // ----- 세로 접힘 (가장자리) -----
+    function paintEdge() {
       const W = t.W, F = clamp(W + t.dx, 0, W); // 접히는 선(F)이 손가락을 따라간다
       t.front.style.clipPath = 'inset(0 ' + (W - F) + 'px 0 0)';
       t.flap.style.transform = 'translate3d(' + (2 * F) + 'px,0,0) scaleX(-1)';
@@ -940,30 +943,57 @@
       t.fold.style.left = F + 'px';
       t.fold.style.opacity = (0.15 + 0.85 * clamp((W - F) / (W * 0.5), 0, 1)).toFixed(2);
     }
+    // ----- 대각선 접힘 (오른쪽 위 모서리) -----
+    function paintCorner() {
+      const W = t.W, H = t.H, P = t.P, dx = P.x - W, dy = P.y, L = Math.hypot(dx, dy);
+      if (L < 1) { t.front.style.clipPath = 'none'; t.flap.style.display = 'none'; t.fold.style.display = 'none'; return; }
+      t.flap.style.display = ''; t.fold.style.display = '';
+      const nx = dx / L, ny = dy / L, Mx = (W + P.x) / 2, My = P.y / 2, tx = -ny, ty = nx, B = 4000;
+      const poly = s => 'polygon(' + [[-1, 0], [1, 0], [1, s], [-1, s]].map(([u, v]) => (Mx + u * B * tx + v * B * nx).toFixed(1) + 'px ' + (My + u * B * ty + v * B * ny).toFixed(1) + 'px').join(',') + ')';
+      const pos = poly(1), neg = poly(-1);
+      t.front.style.clipPath = pos;                                   // 접히지 않은 앞면: 손가락 쪽
+      const k = 2 * (Mx * nx + My * ny);                               // 접힘선에 대한 반사 변환
+      t.flap.style.transform = 'matrix(' + [1 - 2 * nx * nx, -2 * nx * ny, -2 * nx * ny, 1 - 2 * ny * ny, k * nx, k * ny].map(v => v.toFixed(5)).join(',') + ')';
+      t.flapIn.style.clipPath = neg;                                   // 젖혀지는 쪽(모서리 쪽)만
+      // 접힘선에서 멀어지는 방향(g = -n)으로 어두워졌다 사라지는 그림자
+      const gx = -nx, gy = -ny, ang = Math.atan2(gx, -gy), len = Math.abs(W * Math.sin(ang)) + Math.abs(H * Math.cos(ang));
+      const sx = W / 2 - gx * len / 2, sy = H / 2 - gy * len / 2, s0 = (Mx - sx) * gx + (My - sy) * gy;
+      const deg = (ang * 180 / Math.PI).toFixed(2);
+      const shade = (c0, c1, c2, w) => 'linear-gradient(' + deg + 'deg, rgba(' + c0 + ') ' + s0.toFixed(1) + 'px, rgba(' + c1 + ') ' + (s0 + w * 0.3).toFixed(1) + 'px, rgba(' + c2 + ') ' + (s0 + w).toFixed(1) + 'px)';
+      t.back.style.clipPath = neg;
+      t.back.style.background = shade('70,44,16,.34', '70,44,16,.12', '70,44,16,0', 90) + ', rgba(238,228,206,.80)';
+      t.fold.style.clipPath = neg;
+      t.fold.style.background = shade('30,16,4,.42', '30,16,4,.14', '30,16,4,0', 80);
+      t.fold.style.opacity = (0.2 + 0.8 * clamp(L / (W * 0.5), 0, 1)).toFixed(2);
+    }
+    const paint = () => { if (t && t.page) (t.mode === 'corner' ? paintCorner : paintEdge)(); };
     function begin() {
-      const W = sheet.clientWidth, st = sheet.scrollTop;
+      const W = sheet.clientWidth, H = sheet.clientHeight, st = sheet.scrollTop;
       const cl = () => { const c = sheet.cloneNode(true); c.removeAttribute('id'); c.classList.remove('kn'); c.classList.add('pgc'); return c; }; // svg의 id는 남긴다: #score 글자 스타일이 그대로 적용되도록
       const wrap = mk('pgwrap', stage);
+      if (t.mode === 'corner') wrap.classList.add('cn');
       t.fold = mk('pgfold', wrap);
       t.front = cl(); wrap.appendChild(t.front);
       t.flap = mk('pgflap', wrap); t.flapIn = cl(); t.flap.appendChild(t.flapIn);
       t.back = mk('pgback', t.flap);
       t.front.scrollTop = st; t.flapIn.scrollTop = st;
       t.saved = { piece: state.piece, prog: state.prog, progSig: state.progSig, bpm: state.bpm, tempoSig: state.tempoSig, genSig, top: st };
-      t.page = wrap; t.W = W;
+      t.page = wrap; t.W = W; t.H = H;
       // 재생 중이면 소리를 짧게 줄인 뒤 멈춘다 (갑자기 끊기는 소리가 나지 않게)
       if (play.on && audio.master && audio.ctx) { try { audio.master.gain.cancelScheduledValues(0); audio.master.gain.setTargetAtTime(0.0001, audio.ctx.currentTime, 0.02); } catch (e) { /* 무시 */ } setTimeout(() => newPiece(true), 90); }
       else newPiece(true); // 아래 페이지: 새 악보
     }
     function finish(done) {
       if (!t) return;
-      const page = t.page, s = t.saved, from = t.dx, W = t.W;
-      const to = done ? -W : 0, t0 = performance.now(), dur = done ? 220 : 180;
+      const page = t.page, s = t.saved, W = t.W, t0 = performance.now(), dur = done ? 240 : 190, cur = t;
+      const fromDx = t.dx, fromP = t.P ? { x: t.P.x, y: t.P.y } : null;
+      const toP = done ? { x: -2 * W, y: (fromP ? fromP.y : 0) * 0.5 } : { x: W, y: 0 };
       t.anim = true; pageSound();
-      const cur = t;
       (function step(now) {
         const k = clamp((now - t0) / dur, 0, 1), e = 1 - Math.pow(1 - k, 3);
-        cur.dx = from + (to - from) * e; paint();
+        if (cur.mode === 'corner') cur.P = { x: fromP.x + (toP.x - fromP.x) * e, y: fromP.y + (toP.y - fromP.y) * e };
+        else cur.dx = fromDx + ((done ? -W : 0) - fromDx) * e;
+        paint();
         if (k < 1) return requestAnimationFrame(step);
         page.remove();
         if (!done && s) { // 놓은 자리가 모자라면 원래 악보로 되돌린다
@@ -974,27 +1004,39 @@
         if (t === cur) t = null;
       })(t0);
     }
-    edge.addEventListener('pointerdown', e => {
-      if (t) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      t = { id: e.pointerId, x0: e.clientX, dx: 0, page: null, saved: null, W: 0, anim: false, vx: 0, lx: e.clientX, lt: performance.now() };
-      try { edge.setPointerCapture(e.pointerId); } catch (_) { /* 캡처 실패는 무시 */ }
-      e.preventDefault();
-    });
-    edge.addEventListener('pointermove', e => {
-      if (!t || t.anim || e.pointerId !== t.id) return;
-      const n = performance.now(); t.vx = (t.lx - e.clientX) / Math.max(1, n - t.lt); t.lx = e.clientX; t.lt = n;
-      const dx = Math.min(0, e.clientX - t.x0);
-      if (!t.page) { if (dx > -6) return; begin(); }
-      t.dx = dx; paint();
-    });
-    const up = e => {
-      if (!t || t.anim || e.pointerId !== t.id) return;
-      if (!t.page) { t = null; return; }
-      finish(t.dx < -t.W * 0.28 || (e.type === 'pointerup' && t.dx < -t.W * 0.12 && t.vx > 0.6));
-    };
-    edge.addEventListener('pointerup', up);
-    edge.addEventListener('pointercancel', up);
+    function bind(el, mode) {
+      el.addEventListener('pointerdown', e => {
+        if (t) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        t = { id: e.pointerId, mode, x0: e.clientX, y0: e.clientY, dx: 0, P: null, page: null, saved: null, W: 0, H: 0, anim: false, vx: 0, lx: e.clientX, lt: performance.now() };
+        try { el.setPointerCapture(e.pointerId); } catch (_) { /* 캡처 실패는 무시 */ }
+        e.preventDefault();
+      });
+      el.addEventListener('pointermove', e => {
+        if (!t || t.anim || t.mode !== mode || e.pointerId !== t.id) return;
+        const n = performance.now(); t.vx = (t.lx - e.clientX) / Math.max(1, n - t.lt); t.lx = e.clientX; t.lt = n;
+        if (mode === 'corner') {
+          const ddx = Math.min(0, e.clientX - t.x0), ddy = Math.max(0, e.clientY - t.y0); // 잡은 모서리를 왼쪽·아래로만 끈다
+          if (!t.page) { if (Math.hypot(ddx, ddy) < 8) return; begin(); }
+          t.P = { x: sheet.clientWidth + ddx, y: ddy }; t.dx = ddx; paint();
+        } else {
+          const dx = Math.min(0, e.clientX - t.x0);
+          if (!t.page) { if (dx > -6) return; begin(); }
+          t.dx = dx; paint();
+        }
+      });
+      const up = e => {
+        if (!t || t.anim || t.mode !== mode || e.pointerId !== t.id) return;
+        if (!t.page) { t = null; return; }
+        if (mode === 'corner') {
+          const L = Math.hypot(t.P.x - t.W, t.P.y);
+          finish(L > t.W * 0.32 || (e.type === 'pointerup' && L > t.W * 0.12 && t.vx > 0.6));
+        } else finish(t.dx < -t.W * 0.28 || (e.type === 'pointerup' && t.dx < -t.W * 0.12 && t.vx > 0.6));
+      };
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+    }
+    bind(edge, 'edge'); bind(corner, 'corner');
   }
   // 센서가 없을 때: 악보의 빈 곳 톡이 노크를 대신한다
   function tapKnock() { if (!knock.ok) knockHit(); }
@@ -1717,7 +1759,6 @@
   }
 
   window.SRApp = { state, render, toggleHand };
-  { const v = document.getElementById('ver'); if (v) { const b0 = v.textContent; setInterval(() => { v.textContent = b0 + ' ' + (audio.ctx ? audio.ctx.state : 'none') + (navigator.userActivation && navigator.userActivation.hasBeenActive ? ' act' : ' noact'); }, 250); } } // [임시 진단]
   init();
   // 첫 화면이 그려진 뒤에 피아노 음원을 받는다 (시작 속도를 위해)
   setTimeout(loadSamples, 1200);
