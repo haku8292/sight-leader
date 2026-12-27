@@ -1376,7 +1376,7 @@
       [/^appass_(\d)$/, x => '열정 ' + x[1] + '악장'], [/^mond_(\d)$/, x => '월광 ' + x[1] + '악장'], [/^pathetique_(\d)$/, x => '비창 ' + x[1] + '악장'], [/^waldstein_(\d)$/, x => '발트슈타인 ' + x[1] + '악장'],
       [/^beethoven_hammerklavier_(\d)$/, x => '함머클라비어 ' + x[1] + '악장'], [/^beethoven_les_adieux_(\d)$/, x => '고별 ' + x[1] + '악장'], [/^beethoven_opus(\d+)_(\d)$/, x => 'Op.' + x[1] + ' ' + x[2] + '악장'], [/^elise$/, () => '엘리제를 위하여'],
       [/^mz_(\d+)_(\d)$/, x => 'K.' + x[1] + ' ' + x[2] + '악장'],
-      [/^schub_d(\d+)_(\d)$/, x => 'D.' + x[1] + ' ' + x[2] + '악장'], [/^schubert_D(\d+)_(\d)$/, x => 'D.' + x[1] + ' ' + x[2] + '악장'], [/^schuim-(\d)$/, x => '즉흥곡 D.899 ' + x[1] + '번'], [/^schumm-(\d)$/, x => '악흥의 순간 ' + x[1] + '번'],
+      [/^schub_d(\d+)_(\d)$/, x => 'D.' + x[1] + ' ' + x[2] + '악장'], [/^schubert_D(\d+)_(\d)$/, x => 'D.' + x[1] + ' ' + x[2] + '악장'], [/^schu_143_(\d)$/, x => 'D.784 ' + x[1] + '악장'], [/^schuim-(\d)$/, x => '즉흥곡 D.899 ' + x[1] + '번'], [/^schumm-(\d)$/, x => '악흥의 순간 ' + x[1] + '번'],
       [/^chpn-p(\d+)$/, x => '쇼팽 전주곡 ' + x[1] + '번'], [/^chpn_op10_e(\d+)$/, x => '에튀드 Op.10-' + +x[1]], [/^chpn_op25_e(\d+)$/, x => '에튀드 Op.25-' + +x[1]],
       [/^chp_op18$/, () => '대왈츠 Op.18'], [/^chp_op31$/, () => '스케르초 2번'], [/^chpn_op23$/, () => '발라드 1번'], [/^chpn_op27_(\d)$/, x => '녹턴 Op.27-' + x[1]], [/^chpn_op33_(\d)$/, x => '마주르카 Op.33-' + x[1]],
       [/^chpn_op35_(\d)$/, x => '소나타 2번 ' + x[1] + '악장'], [/^chpn_op53$/, () => '영웅 폴로네이즈'], [/^chpn_op66$/, () => '환상 즉흥곡'], [/^chpn_op7_(\d)$/, x => '마주르카 Op.7-' + x[1]]
@@ -1390,20 +1390,23 @@
     const S = (n, mv) => 'Sonata No.' + n + ' - ' + mv + ' Mov.';
     const BS = { appass: 23, mond: 14, pathetique: 8, waldstein: 21, hammerklavier: 29, les_adieux: 26, opus10: 5, opus22: 11, opus90: 27 };
     const MZ = { 311: 9, 330: 10, 331: 11, 332: 12, 333: 13, 545: 16, 570: 17 };
+    const WTC_KEY = ['C major', 'C minor', 'C♯ major', 'C♯ minor', 'D major', 'D minor', 'E♭ major', 'E♭ minor', 'E major', 'E minor', 'F major', 'F minor', 'F♯ major', 'F♯ minor', 'G major', 'G minor', 'A♭ major', 'G♯ minor', 'A major', 'A minor', 'B♭ major', 'B♭ minor', 'B major', 'B minor'];
+    const INV_KEY = ['C major', 'C minor', 'D major', 'D minor', 'E♭ major', 'E major', 'E minor', 'F major', 'F minor', 'G major', 'G minor', 'A major', 'A minor', 'B♭ major', 'B minor'];
+    const PAR_KEY = { 1: 'B♭ major', 2: 'C minor' };
     const PART = { all: 'Allemande', cou: 'Courante', sar: 'Sarabande', ron: 'Rondeaux', cap: 'Capriccio', sin: 'Sinfonia', gig: 'Gigue', men: 'Menuet', pre: 'Praeludium' };
     const T = [
       [/^(appass|mond|pathetique|waldstein)_(\d)$/, x => S(BS[x[1]], x[2])], [/^beethoven_(hammerklavier|les_adieux)_(\d)$/, x => S(BS[x[1]], x[2])],
       [/^beethoven_(opus10|opus22|opus90)_(\d)$/, x => S(BS[x[1]], x[2])], [/^elise$/, () => 'Fur Elise'],
       [/^mz_(\d+)_(\d)$/, x => S(MZ[x[1]], x[2])],
-      [/^schub_d960_(\d)$/, x => S(21, x[1])], [/^schubert_D850_(\d)$/, x => S(17, x[1])], [/^schub_d760_(\d)$/, x => 'Wanderer Fantasy D.760 - ' + x[1] + ' Mov.'],
+      [/^schub_d960_(\d)$/, x => 'Sonata D.960 - ' + x[1] + ' Mov.'], [/^schubert_D850_(\d)$/, x => 'Sonata D.850 - ' + x[1] + ' Mov.'], [/^schub_d760_(\d)$/, x => 'Wanderer Fantasy D.760 - ' + x[1] + ' Mov.'],
       [/^schubert_D935_(\d)$/, x => 'Impromptu D.935 No.' + x[1]], [/^schuim-(\d)$/, x => 'Impromptu D.899 No.' + x[1]], [/^schumm-(\d)$/, x => 'Moment Musical D.780 No.' + x[1]],
-      [/^schu_143_(\d)$/, x => 'D.143 - ' + x[1] + ' Mov.'],
+      [/^schu_143_(\d)$/, x => 'Sonata D.784 - ' + x[1] + ' Mov.'],
       [/^chpn-p(\d+)$/, x => 'Prelude Op.28 No.' + x[1]], [/^chpn_op10_e(\d+)$/, x => 'Etude Op.10 No.' + +x[1]], [/^chpn_op25_e(\d+)$/, x => 'Etude Op.25 No.' + +x[1]],
       [/^chp_op18$/, () => 'Grande Valse Brillante Op.18'], [/^chp_op31$/, () => 'Scherzo No.2 Op.31'], [/^chpn_op23$/, () => 'Ballade No.1 Op.23'],
       [/^chpn_op27_(\d)$/, x => 'Nocturne Op.27 No.' + x[1]], [/^chpn_op33_(\d)$/, x => 'Mazurka Op.33 No.' + x[1]], [/^chpn_op7_(\d)$/, x => 'Mazurka Op.7 No.' + x[1]],
       [/^chpn_op35_(\d)$/, x => S(2, x[1])], [/^chpn_op53$/, () => 'Polonaise Op.53'], [/^chpn_op66$/, () => 'Fantaisie-Impromptu Op.66'],
-      [/^Prelude(\d+)$/, x => 'WTC I Prelude No.' + x[1]], [/^Fugue(\d+)$/, x => 'WTC I Fugue No.' + x[1]], [/^invent(\d+)$/, x => 'Invention No.' + x[1]],
-      [/^(all|cou|sar|ron|cap|sin|gig|men|pre)(\d)$/, x => 'Partita No.' + x[2] + ' - ' + PART[x[1]]]
+      [/^Prelude(\d+)$/, x => 'WTC I in ' + WTC_KEY[x[1] - 1] + ' - Prelude'], [/^Fugue(\d+)$/, x => 'WTC I in ' + (x[1] === '8' ? 'D♯ minor' : WTC_KEY[x[1] - 1]) + ' - Fugue'], [/^invent(\d+)$/, x => 'Invention No.' + x[1] + ' in ' + INV_KEY[x[1] - 1]],
+      [/^(all|cou|sar|ron|cap|sin|gig|men|pre)(\d)$/, x => 'Partita No.' + x[2] + ' in ' + PAR_KEY[x[2]] + ' - ' + PART[x[1]]]
     ];
     for (const [re, fn] of T) if ((m = re.exec(f))) return fn(m);
     return f;

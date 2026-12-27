@@ -222,6 +222,7 @@
       tip = up ? Math.min(tip, yOf(mid)) : Math.max(tip, yOf(mid));
       if (g[0].ev.dur >= 4) return; // 온음표는 기둥이 없다
       g.forEach((it, k) => { out += line(sx(it), up ? bots[k] : tops[k], sx(it), tip, 1.3); });
+      g.forEach(it => { it.stemX = sx(it); it.stemUp = up; it.beamY = g.length > 1 ? tip + (up ? 2.1 : -2.1) : tip; }); // 셋잇단 '3'을 보(기둥 끝) 위치에 맞추기 위해 기억
       if (g.length === 1) {
         const d = g[0].ev.dur;
         const nFlag = d <= 0.25 + 1e-9 ? 2 : d < 0.6 ? 1 : 0; // 셋잇단 8분(1/3)은 꼬리 1개, 16분(1/6)은 2개, 4분 셋잇단(2/3)은 없음
@@ -257,12 +258,12 @@
         if (Math.abs(sum - 0.5) < 1e-6 || Math.abs(sum - 1) < 1e-6) break;
       }
       if (chunk.length && (Math.abs(sum - 0.5) < 1e-6 || Math.abs(sum - 1) < 1e-6)) {
-        const nts = chunk.filter(c => !c.rest), cx = (chunk[0].x + chunk[chunk.length - 1].x) / 2;
-        let ty;
-        if (nts.length) {
-          const up = nts[0].up !== false;
-          const tops = nts.map(c => Math.min(...c.ys)), bots = nts.map(c => Math.max(...c.ys));
-          ty = up ? Math.min(Math.min(...tops) - 3.5 * S, yOf(mid)) - 6 : Math.max(Math.max(...bots) + 3.5 * S, yOf(mid)) + 15;
+        const nts = chunk.filter(c => !c.rest && c.beamY !== undefined);
+        let cx = (chunk[0].x + chunk[chunk.length - 1].x) / 2, ty;
+        if (nts.length) { // 묶음의 첫·끝 기둥 한가운데, 보(또는 기둥 끝)의 바깥쪽에 붙여서 표시
+          const up = nts[0].stemUp;
+          cx = (nts[0].stemX + nts[nts.length - 1].stemX) / 2;
+          ty = up ? Math.min(...nts.map(c => c.beamY)) - 6 : Math.max(...nts.map(c => c.beamY)) + 13;
         } else ty = yOf(mid) - 20;
         out += `<text x="${f1(cx)}" y="${f1(ty)}" font-size="11.5" font-style="italic" font-weight="700" text-anchor="middle" fill="currentColor" font-family="Georgia, serif">3</text>`;
       }
@@ -294,7 +295,7 @@
   // 이어지는 음이 높은 편(오른손 G5 이상 / 왼손 G3 이하)이면 같은 기호 안에 넣고, 낮은 음이 섞이면 그 앞에서 끝낸다.
   const OTT = {
     rh: { dir: 1, trig: m => m.max >= 91, elig: m => m.min >= 72 && m.max >= 79, label: '8va' },
-    lh: { dir: -1, trig: m => m.min <= 29, elig: m => m.max <= 55 && m.min <= 40, label: '8vb' }
+    lh: { dir: -1, trig: m => false, /* 왼손 8vb는 쓰지 않는다 (m.min <= 29였음) */ elig: m => m.max <= 55 && m.min <= 40, label: '8vb' }
   };
   function ottavaPlan(piece) {
     const disp = piece.bars.map(b => ({ rh: b.rh, lh: b.lh })), reg = piece.bars.map(() => ({ rh: [], lh: [] }));
@@ -338,6 +339,13 @@
     if (!piece) return;
     const sig = piece.sig;
     const ott = ottavaPlan(piece); // 8va/8vb 적용된 표시용 음표
+    const chordY = (bi, spec) => { // 코드 기호의 글자 아랫선: 높은 음/보조선, 8va 기호와 겹치지 않게
+      let hi = Infinity;
+      ott.disp[bi].rh.forEach(ev => ev.notes.forEach(nt => { hi = Math.min(hi, spec.yOf(nt.oct * 7 + nt.li)); }));
+      let cy = Math.min(spec.yTop - 14, hi - 16);
+      if (ott.reg[bi].rh.length) cy = Math.min(cy, Math.min(spec.yTop - 15, hi - 20) - 14);
+      return cy;
+    };
     const cw = Math.max(300, sheet.clientWidth);
     const padX = 14;
     const sigW = sig.count ? sig.count * 10 + 8 : 0;
@@ -364,7 +372,12 @@
       // 웹폰트가 늦게 로드돼 실제 글자가 더 넓어진 경우: 그리고 난 뒤 잰 결과를 기억해 두었다가 두 줄로
       if (tparts.length > 3 && titleWide === full + '|' + Math.min(cw, sheet.clientWidth || cw)) twoLine = true;
     } catch (e) { /* 측정 불가면 한 줄 */ }
-    const pad = (narrow && !twoLine ? 122 : 80) + (twoLine ? 34 : 0); // 제목(맨 위 가운데)과 위쪽 아이콘 버튼 자리. 좁은 화면에서는 제목을 버튼 아래로 내린다
+    const tempoGap = 30; // 첫 마디 코드 기호가 템포 글자를 피해 옆으로 밀리지 않도록, 악보를 이만큼 내려 템포와 악보 사이를 비운다
+    // 첫 줄에 높은 음이 있어 코드/번호/곡명 줄이 위로 올라가면, 템포 글자는 그대로 두고 악보 전체를 그만큼 더 내린다
+    const hasTitle = !!(piece.ref && piece.ref.segs), defRel = -tempoGap - (twoLine ? 31 : 38);
+    let ct0 = Infinity; for (let k = 0; k < n; k++) ct0 = Math.min(ct0, chordY(k, staffSpec('treble', 0)));
+    const needRel = ct0 - 15 - (hasTitle ? 17 : 0) - 10, tempoRel = Math.min(defRel, needRel);
+    const pad = (narrow && !twoLine ? 122 : 80) + (twoLine ? 34 : 0) + tempoGap + (defRel - tempoRel); // 제목(맨 위 가운데)과 위쪽 아이콘 버튼 자리. 좁은 화면에서는 제목을 버튼 아래로 내린다
     layout = { n, W, headerW, padX, sysH, top, gap, sysCount, pad, N };
     const tsp = x => x.p ? `<tspan class="tt" data-p="${x.p}">${x.t}</tspan>` : x.t;
     const titleBody = twoLine
@@ -378,6 +391,7 @@
       const xEnd = padX + headerW + n * W;
       const x0 = padX;
 
+      const sysChords = []; // 이 줄 코드 기호들의 위치 (마디 번호·곡명을 같은 줄에 놓기 위해)
       [['rh', tSpec], ['lh', bSpec]].forEach(([hand, spec]) => {
         out += `<g class="hnd ${hand}">`;
         out += staffLines(x0, xEnd, spec.yTop);
@@ -396,26 +410,15 @@
           const bi = si * n + c;
           const barX0 = x0 + headerW + c * W;
           if (hand === 'rh') {
-            let hi = Infinity;
-            ott.disp[bi].rh.forEach(ev => ev.notes.forEach(nt => { hi = Math.min(hi, spec.yOf(nt.oct * 7 + nt.li)); }));
-            let cy = Math.min(spec.yTop - 14, hi - 16); // 높은 음/보조선과 겹치지 않게
-            if (ott.reg[bi].rh.length) cy = Math.min(cy, Math.min(spec.yTop - 15, hi - 20) - 14); // 8va 기호 위로
+            const cy = chordY(bi, spec);
+            sysChords.push({ x: xOfBeat(barX0, W, 0, N) - 6, y: cy, len: (piece.bars[bi].chord || '').length });
             out += `<text class="chord" x="${f1(xOfBeat(barX0, W, 0, N) - 6)}" y="${f1(cy)}">${piece.bars[bi].chord || ''}</text>`;
             if (bi === 0) { // 첫 마디 위: 4분음표 = 템포
-              const tx0 = x0 + 8, ty = spec.yTop - (twoLine ? 31 : 38); // 제목이 두 줄이면 제목과 멀어지도록 악보(높은음자리표) 쪽으로 더 내려 붙인다 // 높은음자리표 위: 빠르기말 + 4분음표 = 수치
+              const tx0 = x0 + 8, ty = spec.yTop + tempoRel; // 높은음자리표 위: 빠르기말 + 4분음표 = 템포
               out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="17" font-weight="700" font-style="italic" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
             }
           }
           out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1);
-          if (hand === 'lh' && piece.ref && piece.ref.segs) { // 원곡 출처: 그 조각이 시작하는 마디의 왼손 아래
-            const sg = piece.ref.segs.find(s => s.bar === bi);
-            if (sg) {
-              let lo = -Infinity;
-              ott.disp[bi].lh.forEach(ev => (ev.notes || []).forEach(nt => { lo = Math.max(lo, spec.yOf(nt.oct * 7 + nt.li)); }));
-              const ty = Math.max(spec.yTop + 4 * S + 30, lo + 24);
-              out += `<text class="src" x="${f1(xOfBeat(barX0, W, 0, N) - 6)}" y="${f1(ty)}">${sg.title}</text>`;
-            }
-          }
           ott.reg[bi][hand].forEach(rg => { // 8va/8vb 기호: 이름표 + 점선 + 끝의 갈고리
             const O = OTT[hand], evs = ott.disp[bi][hand], below = O.dir < 0;
             let ext = Infinity;
@@ -443,7 +446,18 @@
         if (last) out += line(bx + 4.5, tSpec.yTop, bx + 4.5, bSpec.yTop + 40, 4);
       }
       out += '</g>';
-      out += `<text class="sys-label" x="${x0 + 2}" y="${tSpec.yTop - 16}">${si * n + 1}</text>`;
+      { // 한 줄에: 마디 번호 · 코드 · (간격) · 곡명. 번호와 곡명은 이 줄 첫 마디 코드 기호와 같은 높이에 둔다
+        const sg = piece.ref && piece.ref.segs;
+        const t = sg && sg.find(s => s.bar >= si * n && s.bar < si * n + n);
+        const f0 = sysChords[0] || { x: x0 + headerW, y: tSpec.yTop - 14, len: 1 };
+        out += `<text class="sys-label" x="${x0 + 2}" y="${f1(f0.y)}">${si * n + 1}</text>`;
+        if (t) {
+          const tx = f0.x + f0.len * 9.5 + 26, tw = t.title.length * 6.4 + 4;
+          // 오른쪽 마디의 코드 기호와 가로로 겹치고 높이도 비슷하면 곡명만 한 줄 위로
+          const hit = sysChords.slice(1).some(c => c.len && tx < c.x + c.len * 9.5 + 4 && tx + tw + 6 > c.x && Math.abs(c.y - f0.y) < 17);
+          out += `<text class="sys-label src" x="${f1(tx)}" y="${f1(f0.y - (hit ? 17 : 0))}" font-style="italic" font-weight="400" style="font-style:italic">${t.title}</text>`;
+        }
+      }
     }
     const totalH = pad + sysCount * sysH + 40;
     out += `<rect id="cursor" x="0" y="0" width="3" height="${40 + gap + 40 + 52}" rx="1.5" opacity="0.9"/>`;
@@ -893,6 +907,31 @@
     });
     // 제목 조각의 누름 영역은 악보 쪽 것을 그대로 복사한다
     svg.querySelectorAll(':scope > .thit').forEach(n => L.appendChild(n.cloneNode(true)));
+    // 지금 고치는 항목 표시: 나머지는 CSS로 흐리게(#ctl[data-open]), 고치는 항목은 가운데를 기준으로 살짝 커졌다 작아지는 펄스
+    const which = $('drawer').dataset.open || '';
+    L.dataset.open = which;
+    try {
+      const tops = [...L.children].filter(n => n.matches('text, g.tempo') && (n.getAttribute('data-p') === which || n.querySelector(`[data-p="${which}"]`)));
+      const act = tops.map(n => n.matches('[data-p]') ? n : n.querySelector(`[data-p="${which}"]`)).find((n, k) => n && !tops[k].classList.contains('tsh'));
+      if (act) {
+        let cx, cy;
+        if (act.getNumberOfChars) { // 제목 조각: 첫·끝 글자의 위치로 가운데를 잰다
+          const nc = act.getNumberOfChars(), e0 = act.getExtentOfChar(0), e1 = act.getExtentOfChar(nc - 1);
+          cx = (e0.x + e1.x + e1.width) / 2; cy = e0.y + e0.height / 2;
+        } else { const bb = act.getBBox(); cx = bb.x + bb.width / 2; cy = bb.y + bb.height / 2; }
+        const pg = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        pg.setAttribute('class', 'pulse'); pg.setAttribute('style', `transform-origin:${cx.toFixed(1)}px ${cy.toFixed(1)}px`);
+        tops.forEach(t => { // 글자와 그 그림자 사본을 한 묶음으로 복사해 묶음째 키운다. 원래 것은 숨긴다
+          const c = t.cloneNode(true);
+          const ca = c.matches('[data-p]') ? c : c.querySelector(`[data-p="${which}"]`);
+          if (ca) ca.classList.add('pa');
+          pg.appendChild(c);
+          const oa = t.matches('[data-p]') ? t : t.querySelector(`[data-p="${which}"]`);
+          if (oa) oa.classList.add('hid');
+        });
+        L.insertBefore(pg, L.querySelector(':scope > .thit'));
+      }
+    } catch (e) { /* 글자 크기를 아직 못 잼 */ }
   }
   // 설정 컨트롤 4개의 높이를 같게 맞춘다: 가장 높은 컨트롤(작곡가)을 기준으로 나머지는 가운데 영역을 늘려 채운다
   let drawerFixW = 0, layoutHook = null;
@@ -1142,92 +1181,40 @@
     buildKeyboard();
     // ---- 레벨: 좌우로 움직이는 커버플로우 (인류 진화 그림 4컷) (정면 카드가 선택된 레벨) ----
     const ldial = $('levels'), NL = SR.LEVELS.length;
-    ldial.innerHTML = SR.LEVELS.map((l, i) => `<div class="lc${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}"><div class="lface"><img src="evo/${i + 1}.png" alt="${l.name}" draggable="false"></div><div class="refl" aria-hidden="true"><img src="evo/${i + 1}.png" alt="" draggable="false"></div></div>`).join('');
-    const lcs = [...ldial.querySelectorAll('.lc')];
-    const ld = { pos: state.level - 1, target: state.level - 1, raf: 0, drag: null };
+    // 박물관 전시장: 선택된 인물만 위에서 조명을 받아 원래 그림으로, 나머지는 실루엣으로 서 있다
+    ldial.innerHTML = '<div class="lfloor"></div><div class="lbeam"></div><div class="lpool"></div><div class="lamp"></div><div class="ldust">' +
+      [8, 30, 52, 70, 42, 18].map((x, k) => `<i style="left:${x + 18}%;top:${(k * 13) % 60}%;animation-delay:${(-k * 0.83).toFixed(2)}s;animation-duration:${(4 + k * 0.6).toFixed(1)}s"></i>`).join('') + '</div>' +
+      SR.LEVELS.map((l, i) => `<div class="lcell${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}" style="left:${i * 25}%"><img class="sil" src="evo/sil${i + 1}.png" alt="" draggable="false"><img class="fig" src="evo/fig${i + 1}.png" alt="${l.name}" draggable="false"></div>`).join('');
+    const lcs = [...ldial.querySelectorAll('.lcell')], lbeam = ldial.querySelector('.lbeam');
     armTick(ldial);
-    const clampL = x => Math.max(0, Math.min(NL - 1, x));
-    let ldLast = Math.round(clampL(ld.pos));
-    function ldRender(user) {
-      const front = Math.round(clampL(ld.pos));
-      if (front !== ldLast) { ldLast = front; if (user) tickSound('lp'); }
-      lcs.forEach((el, i) => {
-        const d = i - ld.pos, ad = Math.abs(d), sg = d < 0 ? -1 : 1, c1 = Math.min(ad, 1);
-        const K = ld.k || 1, y = ad <= 1 ? d * 84 * K : sg * (84 * K + (ad - 1) * 40 * K);
-        el.style.transform = `translateX(${y.toFixed(1)}px) translateZ(${(-c1 * 80 * K).toFixed(1)}px) rotateY(${(-Math.max(-1, Math.min(1, d)) * 45).toFixed(1)}deg) scale(${(1 - 0.12 * c1).toFixed(3)})`;
-        el.style.zIndex = String(100 - Math.round(ad * 10));
-        el.style.opacity = ad <= 2 ? '1' : String(Math.max(0, 3 - ad));
-        el.style.setProperty('--dim', (ad < 0.5 ? 0 : 0.35 * c1).toFixed(2));
-        el.classList.toggle('front', i === front);
-        el.setAttribute('aria-selected', String(i === front));
-      });
-      if (front + 1 !== state.level) {
-        state.level = front + 1;
-        refreshLevelUI(); refreshStyleUI(); savePrefs();
-        if (user) markPending();
-      }
+    function ldRender() {
+      const sel = state.level - 1;
+      ldial.style.setProperty('--sel', sel);
+      lbeam.classList.toggle('gold', !!SR.LEVELS[sel].special);
+      lcs.forEach((el, i) => { el.classList.toggle('sel', i === sel); el.setAttribute('aria-selected', String(i === sel)); });
     }
-    function ldAnimate() {
-      cancelAnimationFrame(ld.raf);
-      const step = () => {
-        const diff = ld.target - ld.pos;
-        if (Math.abs(diff) < 0.002) { ld.pos = ld.target; ldRender(true); return; }
-        ld.pos += diff * 0.18; ldRender(true);
-        ld.raf = requestAnimationFrame(step);
-      };
-      ld.raf = requestAnimationFrame(step);
+    function ldPick(i, user) {
+      i = Math.max(0, Math.min(NL - 1, i));
+      if (i + 1 === state.level) return;
+      state.level = i + 1;
+      if (user) tickSound('lp');
+      ldRender(); refreshLevelUI(); refreshStyleUI(); savePrefs();
+      if (user) markPending();
     }
-    const ldSpacing = 84; const ldSp = () => 84 * (ld.k || 1);
-    ldial.addEventListener('pointerdown', e => {
-      cancelAnimationFrame(ld.raf);
-      ld.drag = { y: e.clientX, pos: ld.pos, moved: false, ly: e.clientX, lt: performance.now(), v: 0, card: e.target.closest('.lc') };
-      ldial.setPointerCapture(e.pointerId); ldial.classList.add('drag');
-    });
-    ldial.addEventListener('pointermove', e => {
-      const g = ld.drag; if (!g) return;
-      const dy = e.clientX - g.y;
-      if (Math.abs(dy) > 5) g.moved = true;
-      if (!g.moved) return;
-      const now = e.timeStamp || performance.now(); // 이벤트가 찍힌 실제 시각 (처리가 밀려도 속도가 부풀지 않게)
-      g.v = now - g.lt > 120 ? 0 : 0.8 * g.v + 0.2 * Math.max(-3, Math.min(3, (e.clientX - g.ly) / Math.max(4, now - g.lt)));
-      g.ly = e.clientX; g.lt = now;
-      ld.pos = clampL(g.pos - dy / ldSp());
-      ldRender(true);
-    });
-    const ldEnd = e => {
-      const g = ld.drag; if (!g) return;
-      ld.drag = null; ldial.classList.remove('drag');
-      if (g.moved) {
-        let vel = (e && e.timeStamp || performance.now()) - g.lt > 90 ? 0 : Math.max(-0.008, Math.min(0.008, -g.v / ldSp())); // 칸/ms
-        if (Math.abs(vel) > 0.0006) {
-          let last = performance.now();
-          const glide = () => {
-            const now = performance.now(), dt = Math.min(48, now - last); last = now;
-            ld.pos = clampL(ld.pos + vel * dt); vel *= Math.exp(-dt / 300);
-            ldRender(true);
-            if ((ld.pos <= 0 && vel < 0) || (ld.pos >= NL - 1 && vel > 0) || Math.abs(vel) < 0.0004) { ld.target = Math.round(ld.pos); ldAnimate(); return; }
-            ld.raf = requestAnimationFrame(glide);
-          };
-          cancelAnimationFrame(ld.raf); ld.raf = requestAnimationFrame(glide);
-          return;
-        }
-        ld.target = clampL(Math.round(ld.pos));
-      } else if (g.card) ld.target = +g.card.dataset.i;
-      else return;
-      ldAnimate();
-    };
+    const ldIndexAt = x => { const r = ldial.getBoundingClientRect(); return Math.floor((x - r.left) / (r.width / NL)); };
+    let ldDown = false;
+    ldial.addEventListener('pointerdown', e => { ldDown = true; ldial.setPointerCapture(e.pointerId); ldPick(ldIndexAt(e.clientX), true); });
+    ldial.addEventListener('pointermove', e => { if (ldDown) ldPick(ldIndexAt(e.clientX), true); }); // 누른 채 옆으로 훑으면 그 아래 인물이 차례로 조명을 받는다
+    const ldEnd = () => { ldDown = false; };
     ldial.addEventListener('pointerup', ldEnd); ldial.addEventListener('pointercancel', ldEnd);
     ldial.addEventListener('keydown', e => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        ld.target = clampL(Math.round(ld.target) + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)); ldAnimate();
-      }
+      if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); ldPick(state.level - 1 + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1), true); }
     });
     ldial.addEventListener('wheel', e => {
       e.preventDefault();
-      ld.target = clampL(Math.round(ld.target) + ((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? 1 : -1)); ldAnimate();
+      ldPick(state.level - 1 + ((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? 1 : -1), true);
     }, { passive: false });
-    ldRender(false);
+    ldRender();
 
     $('kb').addEventListener('click', e => {
       const w = e.target.closest('.wk');
@@ -1395,12 +1382,6 @@
     const td = { pos: nearestTempo(state.bpm), target: 0, raf: 0, w: 100, drag: null, barMode: false, sp: 32 };
     armTick(tdial);
     layoutHook = () => { // 설정창 높이가 정해진 뒤, 보이는 컨트롤의 가운데 영역 크기에 카드·글자 간격을 맞춘다
-      const lh = ldial.clientHeight;
-      if (lh) {
-        const ch = Math.max(100, Math.floor((lh - 14) / 1.36)), cw = Math.round(ch * 0.68);
-        ldial.style.setProperty('--lh', ch + 'px'); ldial.style.setProperty('--lw', cw + 'px');
-        ld.k = cw / 80; ldRender(false);
-      }
       const th = tdial.clientHeight;
       if (th) { // 위아래로 영문 템포명이 3개씩 보이게(총 7줄) 간격을 정한다
         td.sp = Math.max(24, Math.min(34, Math.floor(th / 7)));
