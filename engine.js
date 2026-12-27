@@ -810,7 +810,7 @@
       else { st.rhP = st.rhPos; st.rhIv = 0; st.rhRep = 0; } // 장식음형 뒤에도 선율이 끊기지 않게 이어 준다
     }
     // ---- 왼손 ---- (실측 반주형 비율)
-    const lh = dataLH(c, MOZ_DATA, { lo: 38, hi: 52, phraseEnd: idx % 4 === 3, force: forceRun(c, 'alberti') });
+    const lh = dataLH(c, MOZ_DATA, { lo: 38, hi: 52, phraseEnd: idx % 4 === 3, force: null });
     kit.setOv(null, null);
     return label ? { rh, lh, chord: label } : { rh, lh };
   }
@@ -1088,7 +1088,7 @@
       lis = cc.lis; chord = cc.chord;
     }
     const rh = dataRH(c, SCH_DATA, lis, idx % 4 === 3, 0.11, 0.5);
-    const lh = dataLH(c, SCH_DATA, { lo: 36, hi: 50, phraseEnd: idx % 4 === 3, force: forceRun(c, 'chord_rep') });
+    const lh = dataLH(c, SCH_DATA, { lo: 36, hi: 50, phraseEnd: idx % 4 === 3, force: null });
     kit.setOv(null, null);
     return chord ? { rh, lh, chord } : { rh, lh };
   }
@@ -1325,9 +1325,124 @@
 
   const STYLE_BAR = { bach: barBach, mozart: barMozart, beethoven: barBeethoven, schubert: barSchubert, chopin: barChopin, evans: barEvans };
 
-  function generateStyled(key, rng, styleId) {
+
+  // ---- 같은 조성의 실제 곡(MIDI)에서 뽑은 16마디 구간으로 마에스트로 만들기 ----------------
+  const KW_METERS = {
+    '2/4': { top: 2, bot: 4, N: 2, clicks: [0, 1] },
+    '3/4': { top: 3, bot: 4, N: 3, clicks: [0, 1, 2] },
+    '4/4': { top: 4, bot: 4, N: 4, clicks: [0, 1, 2, 3] },
+    '2/2': { top: 2, bot: 2, N: 4, clicks: [0, 2] },
+    '6/8': { top: 6, bot: 8, N: 3, comp: true, clicks: [0, 1.5] }
+  };
+  const KW_SUF = ['', 'm', 'dim', '7', 'maj7', 'm7', 'm7♭5', 'dim7'];
+  // 작곡가의 장조/단조 풀 (모든 조성의 구간이 들어 있고, 쓸 때 목표 조성으로 전조한다)
+  function kwPool(key, styleId) {
+    const KW = root.SR_KEYWIN || (typeof globalThis !== "undefined" ? globalThis.SR_KEYWIN : null);
+    if (!KW || !KW[styleId]) return null;
+    const list = KW[styleId][key.mode === 'major' ? 'M' : 'm'];
+    return list && list.length ? list : null;
+  }
+  const kwRecent = {}; // 최근에 뽑은 구간(새 악보를 눌렀을 때 같은 게 연속으로 나오지 않게)
+  function kwPick(pool, T, rng, memo) {
+    const cls = [[], [], []]; // 같은 조성 / 가까운 조성(±2) / 먼 조성
+    pool.forEach((w, i) => { const dd = Math.abs(((T - w.t + 6) % 12 + 12) % 12 - 6); cls[dd === 0 ? 0 : dd <= 2 ? 1 : 2].push(i); });
+    const rec = kwRecent[memo] || (kwRecent[memo] = []);
+    const wt = [0.4, 0.35, 0.25];
+    const ok = cls.map(c => c.length ? c.filter(i => rec.indexOf(i) < 0) : c);
+    const usable = ok.map((c, k) => c.length ? c : (cls[k].length > 1 ? cls[k].filter(i => i !== rec[rec.length - 1]) : cls[k]));
+    const ew = usable.map((c, k) => wt[k] * Math.min(1, new Set(cls[k].map(i => pool[i].f)).size / 6)); // 곡이 몇 개 안 되는 분류는 비중도 줄인다(한 곡이 계속 나오지 않게)
+    let tot = 0; usable.forEach((c, k) => { if (c.length) tot += ew[k]; });
+    let r = rng() * tot, k = 0;
+    for (; k < 3; k++) { if (!usable[k].length) continue; if (r < ew[k]) break; r -= ew[k]; }
+    if (k > 2) k = usable.findIndex(c => c.length);
+    const c = usable[k];
+    // 곡(파일)을 먼저 고르고(곡마다 같은 확률), 그 안에서 구간을 고른다. 으뜸화음으로 시작하는 구간은 더 자주
+    const byF = {}; c.forEach(i => (byF[pool[i].f] || (byF[pool[i].f] = [])).push(i));
+    const fs = Object.keys(byF);
+    const f = fs[Math.min(fs.length - 1, Math.floor(rng() * fs.length))], g = byF[f];
+    let sum = 0; const ws = g.map(i => { const v = pool[i].o ? 1 : 0.45; sum += v; return v; });
+    let x = rng() * sum, j = 0; for (; j < g.length - 1; j++) { if (x < ws[j]) break; x -= ws[j]; }
+    const idx = g[j];
+    rec.push(idx); if (rec.length > 4) rec.shift();
+    return idx;
+  }
+  // "박:길이:음.음 ..." (16분 단위) 문자열 → [beat, dur, [midi...]]
+  function kwDecode(str, shift) {
+    if (!str) return [];
+    return str.split(' ').map(s => { const p = s.split(':'); return [p[0] / 4, p[1] / 4, p[2] ? p[2].split('.').map(m => +m + shift) : []]; });
+  }
+  // MIDI 번호를 이 조성에 맞는 음이름으로 (조표에 가까운 쪽, 같으면 조표가 #이면 올림 쪽)
+  function kwSpeller(key) {
+    const sig = keySignature(key), sharpKey = sig.sharps > 0 || (sig.flats === 0 && key.mode === 'major');
+    const sc = spellScale(key), cache = {};
+    const spellPc = pc => {
+      if (cache[pc] !== undefined) return cache[pc];
+      let best = null, bs = 1e9;
+      for (let li = 0; li < 7; li++) for (let a = -1; a <= 1; a++) {
+        if (mod(LETTER_PC[li] + a, 12) !== pc) continue;
+        let s = Math.abs(a - sig.alters[li]) * 2 + (a !== 0 ? 0.5 : 0);
+        if (key.mode === 'minor' && li === sc[6].li && a === sig.alters[li] + 1) s -= 1.2; // 단조의 이끎음
+        if (a > 0 === sharpKey && a !== 0) s -= 0.1;
+        if (s < bs) { bs = s; best = { li, alter: a }; }
+      }
+      return (cache[pc] = best);
+    };
+    return { note: m => makePitch(spellPc(mod(m, 12)), m), pcName: pc => { const n = spellPc(pc); return LETTERS[n.li] + (n.alter === 1 ? '♯' : n.alter === -1 ? '♭' : ''); } };
+  }
+  // 원곡 MIDI의 템포(4분음표 기준)를 따르되, 16분음표가 나오는 구간은 읽을 수 있는 속도로 상한을 둔다
+  function kwTempo(w, bars) {
+    let mn = 4;
+    bars.forEach(b => ['rh', 'lh'].forEach(h => b[h].forEach(e => { if (!e.rest && e.dur < mn) mn = e.dur; })));
+    const cap = mn <= 0.25 ? 120 : mn <= 0.5 ? 152 : 208;
+    const raw = w.bpm || 96, v = raw <= cap ? raw : cap + Math.min(20, (raw - cap) * 0.25); // 상한을 넘으면 완전히 깎지 않고 순서만 살린다
+    return Math.round(Math.max(40, v));
+  }
+  function templateStyled(key, rng, styleId, tplIdx) {
+    const pool = kwPool(key, styleId);
+    if (!pool) return null;
+    const T = mod(LETTER_PC[LETTERS.indexOf(key.letter)] + accToAlter(key.accidental), 12);
+    const idx = tplIdx !== undefined && tplIdx !== null && tplIdx < pool.length ? tplIdx : kwPick(pool, T, rng, styleId + key.mode + T);
+    const w = pool[idx], mt = KW_METERS[w.m], N = mt.N, kit = styleKit(key), sp = kwSpeller(key);
+    const shift = ((T - w.t + 6) % 12 + 12) % 12 - 6; // 원곡 조성 → 목표 조성 (가장 가까운 방향, -6..+5 반음)
+    // 전조 뒤 음역을 벗어나면 한 손 전체를 옥타브 단위로 옮긴다
+    const dec = w.b.map(b => [kwDecode(b[4], shift), kwDecode(b[5], shift)]);
+    const octFix = (hand, lo, hi) => {
+      let best = 0, bs = 1e9;
+      [-12, 0, 12].forEach(o => { let s = 0; dec.slice(0, BARS - 1).forEach(b => b[hand].forEach(ev => ev[2].forEach(m => { const v = m + o; s += v < lo ? lo - v : v > hi ? v - hi : 0; }))); if (s < bs - 1e-9 || (s === bs && o === 0)) { bs = s; best = o; } });
+      const fold = m => { m += best; while (m < lo) m += 12; while (m > hi) m -= 12; return m; };
+      dec.forEach(b => b[hand].forEach(ev => { ev[2] = ev[2].map(fold); }));
+    };
+    octFix(0, 52, 96); octFix(1, 28, 67);
+    // 오른손: 옥타브 겹침(같은 음 위아래 동시)은 위 음만 남기고, 짧은 음(8분 이하)의 화음은 단음으로 줄인다
+    const cleanRH = m => {
+      let a = m.slice().sort((x, y) => x - y);
+      a = a.filter((v, i) => !a.some((u, j) => j > i && (u - v) % 12 === 0));
+      return a;
+    };
+    const mk = (e, rh) => {
+      if (!e[2].length) return { beat: e[0], dur: e[1], notes: [], rest: true };
+      let a = rh ? cleanRH(e[2]) : e[2].slice().sort((x, y) => x - y);
+      if (rh && e[1] <= 0.5 && a.length > 1) a = [a[a.length - 1]];
+      return { beat: e[0], dur: e[1], notes: a.map(sp.note) };
+    };
+    const toEv = e => mk(e, false), toRH = e => mk(e, true);
+    const st = { rhPos: 7 * 5 + 4, dir: 1, lhRoot: 46, rngRef: rng, N };
+    const bars = w.b.map((b, i) => {
+      const d = b[0] - 1;
+      if (i === BARS - 1) { const fb = finalBar(kit, key, 0, styleId, st, N); return { deg: 0, chord: fb.chord || chordName(key, 0, false), rh: fb.rh, lh: fb.lh }; }
+      const q = KW_SUF[b[2]], low = rootSym(kit, d) + q;
+      const out = { deg: d, chord: b[3] ? sp.pcName(mod(b[1] + LETTER_PC[LETTERS.indexOf(key.letter)] + accToAlter(key.accidental), 12)) + q : low, rh: dec[i][0].map(toRH), lh: dec[i][1].map(toEv) };
+      if (b[3]) out.lowChord = low; // 반음계 화음: 낮은 레벨에서는 가까운 3화음으로 단순화
+      return out;
+    });
+    return { key, level: 7, style: styleId, beats: N, meter: w.m, tsTop: mt.top, tsBot: mt.bot, comp: !!mt.comp, clicks: mt.clicks, sig: keySignature(key), bars, tpl: idx, ref: { file: w.f, from: w.s + 1 }, bpm: kwTempo(w, bars) };
+  }
+  function generateStyled(key, rng, styleId, givenProg) {
+    const gp = Array.isArray(givenProg) ? { degs: givenProg } : (givenProg || {});
+    const tp = templateStyled(key, rng, styleId, gp.tpl); // 같은 조성의 실제 곡이 있으면 그 곡에서 가져온다
+    if (tp) return tp;
     const kit = styleKit(key);
-    const prog = makeProgression(key.mode, rng, styleId);
+    const prog = gp.degs && gp.degs.length === BARS ? gp.degs.slice() : makeProgression(key.mode, rng, styleId); // 이미 정해진 코드진행이 있으면 그대로
     const METERS = {
       '2/4': { top: 2, bot: 4, N: 2, clicks: [0, 1] },
       '3/4': { top: 3, bot: 4, N: 3, clicks: [0, 1, 2] },
@@ -1381,19 +1496,20 @@
     const t3 = minor || dim ? 3 : 4, t5 = dim ? 6 : 7;
     return [r, { li: tri[1].li, alter: tri[1].alter + (t3 - third) }, { li: tri[2].li, alter: tri[2].alter + (t5 - fifth) }];
   }
-  function generateRaw(key, level, rng, styleId) {
+  function generateRaw(key, level, rng, styleId, givenProg) {
     rng = rng || Math.random;
     key = normalizeKey(key);
-    if (level === 7 && STYLE_BAR[styleId]) return generateStyled(key, rng, styleId);
+    if (level === 7 && STYLE_BAR[styleId]) return generateStyled(key, rng, styleId, givenProg);
     if (level === 7) level = 6; // 스타일을 고르지 않으면 레벨 6으로
     // 작곡가를 고르면 마에스트로와 같은 코드진행(도수 + 코드 기호)을 그대로 가져온다.
     // 음표는 그 코드의 3화음(단조 차용 등 성질 변화는 반영) 위주로 쉽게 만든다.
-    const sty = STYLE_BAR[styleId] ? generateStyled(key, rng, styleId) : null;
-    const prog = sty ? sty.bars.map(b => b.deg) : makeProgression(key.mode, rng, styleId);
+    const sty = STYLE_BAR[styleId] ? generateStyled(key, rng, styleId, givenProg) : null;
+    const gpd = Array.isArray(givenProg) ? givenProg : (givenProg && givenProg.degs);
+    const prog = sty ? sty.bars.map(b => b.deg) : (gpd && gpd.length === BARS ? gpd.slice() : makeProgression(key.mode, rng, styleId));
     const state = { lhChord: null, lhRoot: 48 };
     let prevRh = null;
     const bars = prog.map((deg, bi) => {
-      const label = sty ? String(sty.bars[bi].chord).replace(/\/[A-G][♯♭]*$/, '') : null; // 하위 레벨엔 딸림음 페달이 없으니 슬래시 베이스 표기는 뺀다
+      const label = sty ? String(sty.bars[bi].lowChord || sty.bars[bi].chord).replace(/\/[A-G][♯♭]*$/, '') : null; // 하위 레벨엔 딸림음 페달이 없으니 슬래시 베이스 표기는 뺀다
       const tri = label ? adjustTriad(triad(key, deg), label) : triad(key, deg);
       const rhChord = chooseVoicing(closedVoicings(tri, RH_LO, RH_HI), prevRh, 70);
       prevRh = rhChord;
@@ -1404,7 +1520,7 @@
         lh: leftHandEvents(level, tri, state, rng)
       };
     });
-    return { key, level, beats: 3, tsTop: 3, tsBot: 4, clicks: [0, 1, 2], sig: keySignature(key), bars };
+    return { key, level, beats: 3, tsTop: 3, tsBot: 4, clicks: [0, 1, 2], sig: keySignature(key), bars, tpl: sty ? sty.tpl : undefined };
   }
 
 
@@ -1426,10 +1542,18 @@
     const r = respell({ li, alter: a, midi: 60 + LETTER_PC[li] + a });
     return LETTERS[r.li] + (r.alter === 1 ? '♯' : r.alter === -1 ? '♭' : '');
   });
-  function generate(key, level, rng, styleId) {
-    const p = generateRaw(key, level, rng, styleId);
+  function generate(key, level, rng, styleId, givenProg) {
+    const p = generateRaw(key, level, rng, styleId, givenProg);
+    // 한 손이 동시에 누르는 음의 폭: 모든 작곡가 8도(12반음) 이내, 빌 에반스만 9도(14반음)까지
+    const maxSpan = styleId === 'evans' ? 14 : 12;
     p.bars.forEach(b => {
       b.chord = respellSym(b.chord);
+      ['rh', 'lh'].forEach(h => b[h].forEach(ev => {
+        if (!ev.notes || ev.notes.length < 2) return;
+        const a = ev.notes.slice().sort((x, y) => x.midi - y.midi);
+        // 오른손은 맨 위 음(멜로디)을, 왼손은 맨 아래 음(베이스)을 기준으로 폭 밖의 음을 뺀다
+        ev.notes = (h === 'rh' ? a.filter(x => a[a.length - 1].midi - x.midi <= maxSpan) : a.filter(x => x.midi - a[0].midi <= maxSpan));
+      }));
       ['rh', 'lh'].forEach(h => b[h].forEach(ev => { if (ev.notes) ev.notes = ev.notes.map(respell); }));
     });
     return p;

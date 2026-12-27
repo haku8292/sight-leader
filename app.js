@@ -18,6 +18,7 @@
   const STORE = 'sr-trainer-v1';
 
   const TEMPI = [['Grave',40],['Largo',46],['Lento',52],['Larghetto',56],['Adagio',60],['Adagietto',66],['Andante',72],['Andantino',80],['Maestoso',88],['Moderato',96],['Allegretto',108],['Allegro',132],['Vivace',160],['Presto',184],['Prestissimo',208]];
+  let tdSyncHook = null; // 템포 휠을 현재 state.bpm에 맞춘다 (곡이 템포를 자동으로 정할 때)
   const nearestTempo = v => TEMPI.reduce((b, t, i) => Math.abs(t[1] - v) < Math.abs(TEMPI[b][1] - v) ? i : b, 0);
   function loadPrefs() {
     try {
@@ -779,7 +780,11 @@
   // ---------- 컨트롤 ----------
   // 설정창에서 바꾼 내용은 창을 닫을 때(또는 재생을 시작할 때) 한 번에 악보에 반영한다
   let pending = false;
-  function applyPending() { if (pending) { pending = false; newPiece(); } }
+  // 새 곡이 필요한지는 '값이 실제로 바뀌었는가'로 정한다: 지난 곡을 만든 설정과 같아지면(되돌리면) 다시 만들지 않는다
+  let genSig = '';
+  const sigNow = () => JSON.stringify([state.key, state.level, state.style]);
+  const markPending = () => { pending = sigNow() !== genSig; };
+  function applyPending() { if (pending) { pending = false; newPiece(false); } }
   // 칩을 누르면 그 항목의 컨트롤만 열린다. 모두 닫힐 때 바뀐 설정이 악보에 반영된다.
   // 설정창이 열려 있는 동안 제목·템포 글자를 반투명 판 위로 올린다: 사본을 위쪽 겹 위에 얹어 그대로 눌러 다른 설정으로 바꿀 수 있다
   function buildCtlLayer() {
@@ -934,7 +939,19 @@
     sheet.classList.toggle('lh-off', !state.hands.lh);
   }
   // 작은 글씨도 손가락으로 누를 수 있게, 제목 조각과 템포 주위에 투명한 눌림 영역을 깐다
+  // 첫 마디 코드 기호가 위로 올라와 템포 글자와 겹치면, 코드 기호를 템포 글자 오른쪽으로 비킨다(템포 위치는 그대로)
+  function avoidTempoChord() {
+    const svg = $('score'), tg = svg.querySelector('g.tempo:not(.tsh)'), ch = svg.querySelector('text.chord');
+    if (!tg || !ch) return;
+    try {
+      const tb = tg.getBBox(), cb = ch.getBBox();
+      const vOver = cb.y < tb.y + tb.height + 2 && cb.y + cb.height > tb.y - 2;
+      const hOver = cb.x < tb.x + tb.width + 6 && cb.x + cb.width > tb.x;
+      if (vOver && hOver) ch.setAttribute('x', (+ch.getAttribute('x') + (tb.x + tb.width + 8 - cb.x)).toFixed(1));
+    } catch (e) { /* 아직 그려지지 않음 */ }
+  }
   function addHitAreas() {
+    avoidTempoChord();
     const svg = $('score'); if (!svg) return;
     svg.querySelectorAll('.thit, .tsh').forEach(r => r.remove());
     // 눌리는 글자 그림자: 필터 대신 어두운 사본을 아래·옆으로 어긋나게 두 겹 깔아 어떤 브라우저에서도 선명하게 보이게 한다
@@ -993,23 +1010,32 @@
     addHitAreas();
   }
 
-  function newPiece() {
+  function newPiece(fresh) {
     pending = false;
+    // 조성·작곡가가 그대로고 난이도만 바뀐 경우엔 코드진행을 유지하고 음표만 새로 만든다. '새 악보' 버튼은 코드진행도 새로 만든다
+    const ks = JSON.stringify([state.key, state.style]);
+    const keep = !fresh && state.prog && state.progSig === ks;
     if (play.on) stopPlay(false);
-    state.piece = SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, state.style);
+    state.piece = SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, state.style, keep ? state.prog : null);
+    state.prog = { degs: state.piece.bars.map(b => b.deg), tpl: state.piece.tpl }; state.progSig = ks; genSig = sigNow();
     const lvName = (state.level === 4 && !state.style) ? SR.LEVELS[2].name : SR.LEVELS[state.level - 1].name; // 작곡가 없이 Maestro면 Player 수준
     state.piece.titleParts = (state.style ? [{ t: COMPOSER[state.style], p: 'style' }, { t: ' - ' }] : []).concat([{ t: lvName, p: 'level' }, { t: ' in ' }, { t: germanName(state.key), p: 'scale' }]);
     state.piece.title = state.piece.titleParts.map(x => x.t).join('');
+    // 마에스트로: 참고한 원곡의 템포를 자동으로 설정 (같은 구간이면 사용자가 바꾼 템포를 유지)
+    if (state.piece.bpm) {
+      const tk = JSON.stringify([state.key, state.style, state.piece.tpl]);
+      if (tk !== state.tempoSig) { state.bpm = TEMPI[nearestTempo(state.piece.bpm)][1]; state.tempoSig = tk; if (tdSyncHook) tdSyncHook(); refreshTempoUI(); savePrefs(); }
+    } else state.tempoSig = null;
     layout && (layout.lastSys = -1);
     render();
     $('sheet').scrollTo({ top: 0 });
-    setStatus('준비됨 · ' + SR.BARS + '마디');
+    setStatus('준비됨 · ' + SR.BARS + '마디' + (state.piece.ref ? ' · 참고: ' + state.piece.ref.file + ' ' + state.piece.ref.from + '~' + (state.piece.ref.from + SR.BARS - 1) + '마디' : ''));
   }
 
   function keyChanged() {
     refreshKeyUI();
     savePrefs();
-    pending = true;
+    markPending();
   }
 
   function toggleHand(h) {
@@ -1050,7 +1076,7 @@
       if (front + 1 !== state.level) {
         state.level = front + 1;
         refreshLevelUI(); refreshStyleUI(); savePrefs();
-        if (user) pending = true;
+        if (user) markPending();
       }
     }
     function ldAnimate() {
@@ -1181,7 +1207,7 @@
         state.style = ids[front];
         refreshStyleUI();
         savePrefs();
-        if (user) pending = true;
+        if (user) markPending();
       }
     }
     function cfAnimate() {
@@ -1336,6 +1362,7 @@
     }
     const tdSpacing = () => td.sp;
     // 진행 막대를 직접 움직이면 템포가 바로 바뀌고, 가장 가까운 빠르기말 카드가 정면으로 온다
+    tdSyncHook = () => { cancelAnimationFrame(td.raf); td.barMode = false; td.pos = td.target = nearestTempo(state.bpm); tdRender(true); };
     const tbw = $('tbarw');
     const posOf = v => { let i = 0; while (i < NT - 2 && v >= TEMPI[i + 1][1]) i++; return i + (v - TEMPI[i][1]) / (TEMPI[i + 1][1] - TEMPI[i][1]); };
     const barSet = e => {
@@ -1414,7 +1441,7 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) setDrawer(false); });
 
     $('playBtn').addEventListener('click', () => { if (play.paused) resumePlay(); else if (play.on) pausePlay(); else startPlay(); });
-    $('newBtn').addEventListener('click', newPiece);
+    $('newBtn').addEventListener('click', () => newPiece(true));
 
     let resizeTimer = 0;
     const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 120); };
@@ -1423,7 +1450,7 @@
 
     refreshKeyUI(); refreshStyleUI(); refreshLevelUI(); refreshHandsUI(); refreshTempoUI();
     setPlayButton(false);
-    newPiece();
+    newPiece(true);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
   }
 
