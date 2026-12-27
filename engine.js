@@ -1343,14 +1343,15 @@
     return list && list.length ? list : null;
   }
   const kwRecent = {}; // 최근에 뽑은 구간(새 악보를 눌렀을 때 같은 게 연속으로 나오지 않게)
-  function kwPick(pool, T, rng, memo) {
+  function kwPick(pool, T, rng, memo, okFn) {
     const cls = [[], [], []]; // 같은 조성 / 가까운 조성(±2) / 먼 조성
-    pool.forEach((w, i) => { const dd = Math.abs(((T - w.t + 6) % 12 + 12) % 12 - 6); cls[dd === 0 ? 0 : dd <= 2 ? 1 : 2].push(i); });
+    pool.forEach((w, i) => { if (okFn && !okFn(i)) return; const dd = Math.abs(((T - w.t + 6) % 12 + 12) % 12 - 6); cls[dd === 0 ? 0 : dd <= 2 ? 1 : 2].push(i); });
     const rec = kwRecent[memo] || (kwRecent[memo] = []);
     const wt = [0.4, 0.35, 0.25];
     const ok = cls.map(c => c.length ? c.filter(i => rec.indexOf(i) < 0) : c);
     const usable = ok.map((c, k) => c.length ? c : (cls[k].length > 1 ? cls[k].filter(i => i !== rec[rec.length - 1]) : cls[k]));
     const ew = usable.map((c, k) => wt[k] * Math.min(1, new Set(cls[k].map(i => pool[i].f)).size / 6)); // 곡이 몇 개 안 되는 분류는 비중도 줄인다(한 곡이 계속 나오지 않게)
+    if (!usable.some(c => c.length)) return -1;
     let tot = 0; usable.forEach((c, k) => { if (c.length) tot += ew[k]; });
     let r = rng() * tot, k = 0;
     for (; k < 3; k++) { if (!usable[k].length) continue; if (r < ew[k]) break; r -= ew[k]; }
@@ -1366,10 +1367,51 @@
     rec.push(idx); if (rec.length > 4) rec.shift();
     return idx;
   }
+  // 파일 이름 → 알아보기 쉬운 곡 이름 (모르는 건 파일 이름 그대로)
+  function kwLabel(f) {
+    let m;
+    const T = [
+      [/^Prelude(\d+)$/, x => 'WTC1 전주곡 ' + x[1] + '번'], [/^Fugue(\d+)$/, x => 'WTC1 푸가 ' + x[1] + '번'], [/^invent(\d+)$/, x => '인벤션 ' + x[1] + '번'],
+      [/^(all|cou|sar|ron|cap|sin|gig|men|pre)(\d)$/, x => ({ all: '알르망드', cou: '쿠랑트', sar: '사라방드', ron: '론도', cap: '카프리초', sin: '신포니아', gig: '지그', men: '미뉴에트', pre: '프렐류드' })[x[1]] + '(파르티타 ' + x[2] + '번)'],
+      [/^appass_(\d)$/, x => '열정 ' + x[1] + '악장'], [/^mond_(\d)$/, x => '월광 ' + x[1] + '악장'], [/^pathetique_(\d)$/, x => '비창 ' + x[1] + '악장'], [/^waldstein_(\d)$/, x => '발트슈타인 ' + x[1] + '악장'],
+      [/^beethoven_hammerklavier_(\d)$/, x => '함머클라비어 ' + x[1] + '악장'], [/^beethoven_les_adieux_(\d)$/, x => '고별 ' + x[1] + '악장'], [/^beethoven_opus(\d+)_(\d)$/, x => 'Op.' + x[1] + ' ' + x[2] + '악장'], [/^elise$/, () => '엘리제를 위하여'],
+      [/^mz_(\d+)_(\d)$/, x => 'K.' + x[1] + ' ' + x[2] + '악장'],
+      [/^schub_d(\d+)_(\d)$/, x => 'D.' + x[1] + ' ' + x[2] + '악장'], [/^schubert_D(\d+)_(\d)$/, x => 'D.' + x[1] + ' ' + x[2] + '악장'], [/^schuim-(\d)$/, x => '즉흥곡 D.899 ' + x[1] + '번'], [/^schumm-(\d)$/, x => '악흥의 순간 ' + x[1] + '번'],
+      [/^chpn-p(\d+)$/, x => '쇼팽 전주곡 ' + x[1] + '번'], [/^chpn_op10_e(\d+)$/, x => '에튀드 Op.10-' + +x[1]], [/^chpn_op25_e(\d+)$/, x => '에튀드 Op.25-' + +x[1]],
+      [/^chp_op18$/, () => '대왈츠 Op.18'], [/^chp_op31$/, () => '스케르초 2번'], [/^chpn_op23$/, () => '발라드 1번'], [/^chpn_op27_(\d)$/, x => '녹턴 Op.27-' + x[1]], [/^chpn_op33_(\d)$/, x => '마주르카 Op.33-' + x[1]],
+      [/^chpn_op35_(\d)$/, x => '소나타 2번 ' + x[1] + '악장'], [/^chpn_op53$/, () => '영웅 폴로네이즈'], [/^chpn_op66$/, () => '환상 즉흥곡'], [/^chpn_op7_(\d)$/, x => '마주르카 Op.7-' + x[1]]
+    ];
+    for (const [re, fn] of T) if ((m = re.exec(f))) return fn(m);
+    return f;
+  }
+  // 악보 아래에 적는 영어 출처 표기. 소나타는 "Sonata No.8 - 2 Mov." 형식, 그 밖의 곡은 곡 종류 + 번호
+  function kwTitle(f) {
+    let m;
+    const S = (n, mv) => 'Sonata No.' + n + ' - ' + mv + ' Mov.';
+    const BS = { appass: 23, mond: 14, pathetique: 8, waldstein: 21, hammerklavier: 29, les_adieux: 26, opus10: 5, opus22: 11, opus90: 27 };
+    const MZ = { 311: 9, 330: 10, 331: 11, 332: 12, 333: 13, 545: 16, 570: 17 };
+    const PART = { all: 'Allemande', cou: 'Courante', sar: 'Sarabande', ron: 'Rondeaux', cap: 'Capriccio', sin: 'Sinfonia', gig: 'Gigue', men: 'Menuet', pre: 'Praeludium' };
+    const T = [
+      [/^(appass|mond|pathetique|waldstein)_(\d)$/, x => S(BS[x[1]], x[2])], [/^beethoven_(hammerklavier|les_adieux)_(\d)$/, x => S(BS[x[1]], x[2])],
+      [/^beethoven_(opus10|opus22|opus90)_(\d)$/, x => S(BS[x[1]], x[2])], [/^elise$/, () => 'Fur Elise'],
+      [/^mz_(\d+)_(\d)$/, x => S(MZ[x[1]], x[2])],
+      [/^schub_d960_(\d)$/, x => S(21, x[1])], [/^schubert_D850_(\d)$/, x => S(17, x[1])], [/^schub_d760_(\d)$/, x => 'Wanderer Fantasy D.760 - ' + x[1] + ' Mov.'],
+      [/^schubert_D935_(\d)$/, x => 'Impromptu D.935 No.' + x[1]], [/^schuim-(\d)$/, x => 'Impromptu D.899 No.' + x[1]], [/^schumm-(\d)$/, x => 'Moment Musical D.780 No.' + x[1]],
+      [/^schu_143_(\d)$/, x => 'D.143 - ' + x[1] + ' Mov.'],
+      [/^chpn-p(\d+)$/, x => 'Prelude Op.28 No.' + x[1]], [/^chpn_op10_e(\d+)$/, x => 'Etude Op.10 No.' + +x[1]], [/^chpn_op25_e(\d+)$/, x => 'Etude Op.25 No.' + +x[1]],
+      [/^chp_op18$/, () => 'Grande Valse Brillante Op.18'], [/^chp_op31$/, () => 'Scherzo No.2 Op.31'], [/^chpn_op23$/, () => 'Ballade No.1 Op.23'],
+      [/^chpn_op27_(\d)$/, x => 'Nocturne Op.27 No.' + x[1]], [/^chpn_op33_(\d)$/, x => 'Mazurka Op.33 No.' + x[1]], [/^chpn_op7_(\d)$/, x => 'Mazurka Op.7 No.' + x[1]],
+      [/^chpn_op35_(\d)$/, x => S(2, x[1])], [/^chpn_op53$/, () => 'Polonaise Op.53'], [/^chpn_op66$/, () => 'Fantaisie-Impromptu Op.66'],
+      [/^Prelude(\d+)$/, x => 'WTC I Prelude No.' + x[1]], [/^Fugue(\d+)$/, x => 'WTC I Fugue No.' + x[1]], [/^invent(\d+)$/, x => 'Invention No.' + x[1]],
+      [/^(all|cou|sar|ron|cap|sin|gig|men|pre)(\d)$/, x => 'Partita No.' + x[2] + ' - ' + PART[x[1]]]
+    ];
+    for (const [re, fn] of T) if ((m = re.exec(f))) return fn(m);
+    return f;
+  }
   // "박:길이:음.음 ..." (16분 단위) 문자열 → [beat, dur, [midi...]]
   function kwDecode(str, shift) {
     if (!str) return [];
-    return str.split(' ').map(s => { const p = s.split(':'); return [p[0] / 4, p[1] / 4, p[2] ? p[2].split('.').map(m => +m + shift) : []]; });
+    return str.split(' ').map(s => { const p = s.split(':'); return [p[0] / 12, p[1] / 12, p[2] ? p[2].split('.').map(m => +m + shift) : []]; });
   }
   // MIDI 번호를 이 조성에 맞는 음이름으로 (조표에 가까운 쪽, 같으면 조표가 #이면 올림 쪽)
   function kwSpeller(key) {
@@ -1397,15 +1439,52 @@
     const raw = w.bpm || 96, v = raw <= cap ? raw : cap + Math.min(20, (raw - cap) * 0.25); // 상한을 넘으면 완전히 깎지 않고 순서만 살린다
     return Math.round(Math.max(40, v));
   }
+  // 한 곡에서는 최대 4마디만 가져온다: 서로 다른 네 곡에서 4마디씩 이어 붙여 16마디를 만든다 (박 수가 같아야 한다). 곡이 모자란 조합에서만 한 곡 8마디(2조각), 12마디(3조각)까지 늘린다
+  const SEG = 4, NSEG = BARS / SEG;
   function templateStyled(key, rng, styleId, tplIdx) {
     const pool = kwPool(key, styleId);
     if (!pool) return null;
     const T = mod(LETTER_PC[LETTERS.indexOf(key.letter)] + accToAlter(key.accidental), 12);
-    const idx = tplIdx !== undefined && tplIdx !== null && tplIdx < pool.length ? tplIdx : kwPick(pool, T, rng, styleId + key.mode + T);
-    const w = pool[idx], mt = KW_METERS[w.m], N = mt.N, kit = styleKit(key), sp = kwSpeller(key);
-    const shift = ((T - w.t + 6) % 12 + 12) % 12 - 6; // 원곡 조성 → 목표 조성 (가장 가까운 방향, -6..+5 반음)
+    // 4마디 구간의 시작/끝 화음 선호: 시작은 으뜸(셋째·넷째는 으뜸 또는 버금딸림), 끝은 딸림이나 으뜸 (마지막 구간은 14번째 마디가 딸림)
+    const startOk = (si, d) => (si < 2 ? d === 1 : d === 1 || d === 4);
+    // 조각(4마디)이 선호에 맞는지: strict면 끝 화음까지 본다
+    const segOk = (w, si, strict) => {
+      if (!startOk(si, w.b[0][0]) || w.b[0][2] > 1 + (si > 0 ? 1 : 0)) return false;
+      if (!strict) return true;
+      const last = si === NSEG - 1 ? SEG - 2 : SEG - 1; // 마지막 구간은 마지막 마디가 종지로 바뀌므로 그 앞 마디
+      const d = w.b[last][0];
+      return si === NSEG - 1 || si === 1 ? d === 5 : d === 5 || d === 1;
+    };
+    let ids = null;
+    if (Array.isArray(tplIdx) && tplIdx.length === NSEG && tplIdx.every(v => pool[v])) ids = tplIdx;
+    else {
+      const memo = styleId + key.mode + T;
+      // 한 곡당 조각 수 상한: 처음엔 1(=4마디). 서로 다른 곡이 모자란 조합(얇은 풀)에서만 2(=8마디), 3(=12마디)로 늘린다
+      for (let maxPer = 1; maxPer <= 3 && !ids; maxPer++) {
+        for (let tries = 0; tries < 40 && !ids; tries++) {
+          const cnt = {}, picked = [], pick = [];
+          let meter = null, fail = false;
+          for (let si = 0; si < NSEG && !fail; si++) {
+            const okBase = i => (cnt[pool[i].f] || 0) < maxPer && !picked.some(j => pool[j].f === pool[i].f && Math.abs(pool[j].s - pool[i].s) < SEG) && (meter === null || KW_METERS[pool[i].m].N === meter);
+            let ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && segOk(pool[i], si, tries < 20));
+            if (ix < 0) ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && segOk(pool[i], si, false));
+            if (ix < 0) { fail = true; break; }
+            cnt[pool[ix].f] = (cnt[pool[ix].f] || 0) + 1; picked.push(ix); meter = KW_METERS[pool[ix].m].N; pick.push(ix);
+          }
+          if (!fail) ids = pick;
+        }
+      }
+      if (!ids) return null; // 조각을 못 모으면 기존 작법으로
+    }
+    const ws = ids.map(i => pool[i]), os = ids.map(() => 0);
+    // 박 수(N)가 같은 박자끼리 섞는다 (4/4와 2/2는 4박, 3/4와 6/8은 3박). 섞였으면 4/4 또는 3/4로 적는다
+    const names = ws.map(w => w.m), mname = names.every(x => x === names[0]) ? names[0] : (KW_METERS[names[0]].N === 4 ? '4/4' : KW_METERS[names[0]].N === 3 ? '3/4' : names[0]);
+    const A = Object.assign({}, ws[0], { m: mname }), mt = KW_METERS[mname], N = mt.N, kit = styleKit(key), sp = kwSpeller(key);
+    const shiftOf = w => ((T - w.t + 6) % 12 + 12) % 12 - 6; // 원곡 조성 → 목표 조성 (가장 가까운 방향, -6..+5 반음)
+    let recs = [];
+    ws.forEach((w, si) => { recs = recs.concat(w.b.slice(os[si], os[si] + SEG).map(b => ({ b, sh: shiftOf(w) }))); });
     // 전조 뒤 음역을 벗어나면 한 손 전체를 옥타브 단위로 옮긴다
-    const dec = w.b.map(b => [kwDecode(b[4], shift), kwDecode(b[5], shift)]);
+    const dec = recs.map(r => [kwDecode(r.b[4], r.sh), kwDecode(r.b[5], r.sh)]);
     const octFix = (hand, lo, hi) => {
       let best = 0, bs = 1e9;
       [-12, 0, 12].forEach(o => { let s = 0; dec.slice(0, BARS - 1).forEach(b => b[hand].forEach(ev => ev[2].forEach(m => { const v = m + o; s += v < lo ? lo - v : v > hi ? v - hi : 0; }))); if (s < bs - 1e-9 || (s === bs && o === 0)) { bs = s; best = o; } });
@@ -1427,15 +1506,16 @@
     };
     const toEv = e => mk(e, false), toRH = e => mk(e, true);
     const st = { rhPos: 7 * 5 + 4, dir: 1, lhRoot: 46, rngRef: rng, N };
-    const bars = w.b.map((b, i) => {
-      const d = b[0] - 1;
+    const bars = recs.map((r, i) => {
+      const b = r.b, d = b[0] - 1;
       if (i === BARS - 1) { const fb = finalBar(kit, key, 0, styleId, st, N); return { deg: 0, chord: fb.chord || chordName(key, 0, false), rh: fb.rh, lh: fb.lh }; }
       const q = KW_SUF[b[2]], low = rootSym(kit, d) + q;
       const out = { deg: d, chord: b[3] ? sp.pcName(mod(b[1] + LETTER_PC[LETTERS.indexOf(key.letter)] + accToAlter(key.accidental), 12)) + q : low, rh: dec[i][0].map(toRH), lh: dec[i][1].map(toEv) };
       if (b[3]) out.lowChord = low; // 반음계 화음: 낮은 레벨에서는 가까운 3화음으로 단순화
       return out;
     });
-    return { key, level: 7, style: styleId, beats: N, meter: w.m, tsTop: mt.top, tsBot: mt.bot, comp: !!mt.comp, clicks: mt.clicks, sig: keySignature(key), bars, tpl: idx, ref: { file: w.f, from: w.s + 1 }, bpm: kwTempo(w, bars) };
+    const refText = ws.map((w, si) => kwLabel(w.f) + ' ' + (w.s + os[si] + 1) + '~' + (w.s + os[si] + (si === NSEG - 1 ? SEG - 1 : SEG)) + '마디').join(' + ');
+    return { key, level: 7, style: styleId, beats: N, meter: A.m, tsTop: mt.top, tsBot: mt.bot, comp: !!mt.comp, clicks: mt.clicks, sig: keySignature(key), bars, tpl: ids, ref: { file: A.f, from: A.s + os[0] + 1, text: refText, segs: ws.map((w, si) => ({ bar: si * SEG, title: kwTitle(w.f) })) }, bpm: kwTempo({ bpm: Math.round(ws.reduce((s, w) => s + (w.bpm || 96), 0) / ws.length) }, bars) };
   }
   function generateStyled(key, rng, styleId, givenProg) {
     const gp = Array.isArray(givenProg) ? { degs: givenProg } : (givenProg || {});

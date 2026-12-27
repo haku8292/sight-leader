@@ -96,10 +96,10 @@
     const dot = (d === 1.5 || d === 0.75) ? `<circle cx="${f1(x + 9)}" cy="${f1(yc - 2)}" r="1.6" fill="currentColor"/>` : '';
     if (d === 3 || d === 4) return `<rect x="${f1(x - 7)}" y="${f1(yTop + S)}" width="14" height="5" fill="currentColor"/>`;
     if (d === 2) return `<rect x="${f1(x - 7)}" y="${f1(yc - 5)}" width="14" height="5" fill="currentColor"/>`;
-    if (d === 1 || d === 1.5) {
+    if (d === 1 || d === 1.5 || Math.abs(d - 2 / 3) < 1e-6) {
       return `<g transform="translate(${f1(x)} ${f1(yc)})"><path d="M-2.5 -10 L3 -3.5 L-2.5 1.5 L2.5 7 C-2.5 5 -5 9 -2 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></g>` + dot;
     }
-    const dots = d === 0.25 ? 2 : 1;
+    const dots = d <= 0.25 + 1e-9 ? 2 : 1;
     let o = `<g transform="translate(${f1(x)} ${f1(yc)})" fill="currentColor" stroke="currentColor">`;
     for (let k = 0; k < dots; k++) o += `<circle cx="${-3 - k * 2}" cy="${-4 + k * 6}" r="2.1" stroke="none"/>`;
     o += `<path d="M4 -6 L${-2 - (dots - 1) * 2} ${12 + (dots - 1) * 2}" stroke-width="1.8" fill="none"/>`;
@@ -144,9 +144,9 @@
       const it = info[i];
       if (it.rest) continue;
       const g = [it];
-      while (it && g[g.length - 1].ev.dur < 1) {
+      while (it && g[g.length - 1].ev.dur < 0.6) {
         const last = g[g.length - 1], nx = info[info.indexOf(last) + 1];
-        if (nx && !nx.rest && nx.ev.dur < 1 && Math.abs(nx.ev.beat - (last.ev.beat + last.ev.dur)) < 1e-9 && Math.floor((nx.ev.beat + 1e-9) / gl) === Math.floor((last.ev.beat + 1e-9) / gl)) g.push(nx); else break;
+        if (nx && !nx.rest && nx.ev.dur < 0.6 && Math.abs(nx.ev.beat - (last.ev.beat + last.ev.dur)) < 1e-6 && Math.floor((nx.ev.beat + 1e-6) / gl) === Math.floor((last.ev.beat + 1e-6) / gl)) g.push(nx); else break;
       }
       if (g.length > 1) { i = info.indexOf(g[g.length - 1]); }
       groups.push(g);
@@ -224,7 +224,7 @@
       g.forEach((it, k) => { out += line(sx(it), up ? bots[k] : tops[k], sx(it), tip, 1.3); });
       if (g.length === 1) {
         const d = g[0].ev.dur;
-        const nFlag = d === 0.25 ? 2 : d < 1 ? 1 : 0;
+        const nFlag = d <= 0.25 + 1e-9 ? 2 : d < 0.6 ? 1 : 0; // 셋잇단 8분(1/3)은 꼬리 1개, 16분(1/6)은 2개, 4분 셋잇단(2/3)은 없음
         if (nFlag) out += flagPath(sx(g[0]), tip, up, nFlag);
         return;
       }
@@ -246,6 +246,28 @@
         }
       }
     });
+    // 셋잇단음표: 한 박(또는 반 박) 안에서 이어지는 셋잇단 길이 음표 묶음 위/아래에 3을 표시
+    const isTrip = d => Math.abs(d * 4 - Math.round(d * 4)) > 1e-6;
+    for (let ci = 0; ci < info.length;) {
+      if (!isTrip(info[ci].ev.dur)) { ci++; continue; }
+      const bk = Math.floor(info[ci].ev.beat + 1e-6);
+      const chunk = []; let sum = 0, cj = ci;
+      while (cj < info.length && isTrip(info[cj].ev.dur) && Math.floor(info[cj].ev.beat + 1e-6) === bk) {
+        chunk.push(info[cj]); sum += info[cj].ev.dur; cj++;
+        if (Math.abs(sum - 0.5) < 1e-6 || Math.abs(sum - 1) < 1e-6) break;
+      }
+      if (chunk.length && (Math.abs(sum - 0.5) < 1e-6 || Math.abs(sum - 1) < 1e-6)) {
+        const nts = chunk.filter(c => !c.rest), cx = (chunk[0].x + chunk[chunk.length - 1].x) / 2;
+        let ty;
+        if (nts.length) {
+          const up = nts[0].up !== false;
+          const tops = nts.map(c => Math.min(...c.ys)), bots = nts.map(c => Math.max(...c.ys));
+          ty = up ? Math.min(Math.min(...tops) - 3.5 * S, yOf(mid)) - 6 : Math.max(Math.max(...bots) + 3.5 * S, yOf(mid)) + 15;
+        } else ty = yOf(mid) - 20;
+        out += `<text x="${f1(cx)}" y="${f1(ty)}" font-size="11.5" font-style="italic" font-weight="700" text-anchor="middle" fill="currentColor" font-family="Georgia, serif">3</text>`;
+      }
+      ci = Math.max(cj, ci + 1);
+    }
     return out;
   }
 
@@ -266,12 +288,56 @@
   }
 
   let titleWide = '';
+  // ---- 8va / 8vb (옥타브 기호) ----
+  // 오른손: 보조선이 4개 이상 필요한 음(G6=MIDI 91 이상)이 나오면 그 대목을 한 옥타브 낮게 적고 8va로 표시.
+  // 왼손: 보조선 4개 이상 아래(F1=MIDI 29 이하)면 한 옥타브 높게 적고 8vb로 표시.
+  // 이어지는 음이 높은 편(오른손 G5 이상 / 왼손 G3 이하)이면 같은 기호 안에 넣고, 낮은 음이 섞이면 그 앞에서 끝낸다.
+  const OTT = {
+    rh: { dir: 1, trig: m => m.max >= 91, elig: m => m.min >= 72 && m.max >= 79, label: '8va' },
+    lh: { dir: -1, trig: m => m.min <= 29, elig: m => m.max <= 55 && m.min <= 40, label: '8vb' }
+  };
+  function ottavaPlan(piece) {
+    const disp = piece.bars.map(b => ({ rh: b.rh, lh: b.lh })), reg = piece.bars.map(() => ({ rh: [], lh: [] }));
+    ['rh', 'lh'].forEach(hand => {
+      const O = OTT[hand], flat = [];
+      piece.bars.forEach((bar, bi) => bar[hand].forEach((ev, ei) => {
+        const ms = (ev.notes || []).map(n => n.midi), rest = !ms.length;
+        flat.push({ bi, ei, ev, rest, min: rest ? 0 : Math.min(...ms), max: rest ? 0 : Math.max(...ms) });
+      }));
+      const inReg = new Array(flat.length).fill(false), regions = [];
+      flat.forEach((f, i) => {
+        if (f.rest || inReg[i] || !O.trig(f) || !O.elig(f)) return;
+        let l = i, r = i;
+        for (;;) { let j = l - 1; while (j >= 0 && flat[j].rest) j--; if (j >= 0 && O.elig(flat[j])) l = j; else break; }
+        for (;;) { let j = r + 1; while (j < flat.length && flat[j].rest) j++; if (j < flat.length && O.elig(flat[j])) r = j; else break; }
+        for (let k = l; k <= r; k++) inReg[k] = true;
+        regions.push([l, r]);
+      });
+      if (!regions.length) return;
+      const copies = piece.bars.map(b => b[hand].slice());
+      regions.forEach(([l, r]) => {
+        for (let k = l; k <= r; k++) {
+          const f = flat[k]; if (f.rest) continue;
+          copies[f.bi][f.ei] = Object.assign({}, f.ev, { notes: f.ev.notes.map(n => Object.assign({}, n, { oct: n.oct - O.dir, midi: n.midi - 12 * O.dir })) });
+        }
+        for (let bi = flat[l].bi; bi <= flat[r].bi; bi++) {
+          const idx = []; for (let k = l; k <= r; k++) if (flat[k].bi === bi) idx.push(flat[k].ei);
+          if (!idx.length) { reg[bi][hand].push({ i0: 0, i1: -1, fromPrev: true, toNext: true }); continue; }
+          reg[bi][hand].push({ i0: Math.min(...idx), i1: Math.max(...idx), fromPrev: flat[l].bi < bi, toNext: flat[r].bi > bi });
+        }
+      });
+      copies.forEach((c, bi) => { disp[bi][hand] = c; });
+    });
+    return { disp, reg };
+  }
+
   function render() {
     const piece = state.piece;
     const sheet = $('sheet');
     const svg = $('score');
     if (!piece) return;
     const sig = piece.sig;
+    const ott = ottavaPlan(piece); // 8va/8vb 적용된 표시용 음표
     const cw = Math.max(300, sheet.clientWidth);
     const padX = 14;
     const sigW = sig.count ? sig.count * 10 + 8 : 0;
@@ -331,15 +397,37 @@
           const barX0 = x0 + headerW + c * W;
           if (hand === 'rh') {
             let hi = Infinity;
-            piece.bars[bi].rh.forEach(ev => ev.notes.forEach(nt => { hi = Math.min(hi, spec.yOf(nt.oct * 7 + nt.li)); }));
-            const cy = Math.min(spec.yTop - 14, hi - 16); // 높은 음/보조선과 겹치지 않게
+            ott.disp[bi].rh.forEach(ev => ev.notes.forEach(nt => { hi = Math.min(hi, spec.yOf(nt.oct * 7 + nt.li)); }));
+            let cy = Math.min(spec.yTop - 14, hi - 16); // 높은 음/보조선과 겹치지 않게
+            if (ott.reg[bi].rh.length) cy = Math.min(cy, Math.min(spec.yTop - 15, hi - 20) - 14); // 8va 기호 위로
             out += `<text class="chord" x="${f1(xOfBeat(barX0, W, 0, N) - 6)}" y="${f1(cy)}">${piece.bars[bi].chord || ''}</text>`;
             if (bi === 0) { // 첫 마디 위: 4분음표 = 템포
               const tx0 = x0 + 8, ty = spec.yTop - (twoLine ? 31 : 38); // 제목이 두 줄이면 제목과 멀어지도록 악보(높은음자리표) 쪽으로 더 내려 붙인다 // 높은음자리표 위: 빠르기말 + 4분음표 = 수치
               out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="17" font-weight="700" font-style="italic" font-family="Georgia, 'Times New Roman', 'Noto Serif KR', serif">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
             }
           }
-          out += drawBarHand(piece.bars[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1);
+          out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1);
+          if (hand === 'lh' && piece.ref && piece.ref.segs) { // 원곡 출처: 그 조각이 시작하는 마디의 왼손 아래
+            const sg = piece.ref.segs.find(s => s.bar === bi);
+            if (sg) {
+              let lo = -Infinity;
+              ott.disp[bi].lh.forEach(ev => (ev.notes || []).forEach(nt => { lo = Math.max(lo, spec.yOf(nt.oct * 7 + nt.li)); }));
+              const ty = Math.max(spec.yTop + 4 * S + 30, lo + 24);
+              out += `<text class="src" x="${f1(xOfBeat(barX0, W, 0, N) - 6)}" y="${f1(ty)}">${sg.title}</text>`;
+            }
+          }
+          ott.reg[bi][hand].forEach(rg => { // 8va/8vb 기호: 이름표 + 점선 + 끝의 갈고리
+            const O = OTT[hand], evs = ott.disp[bi][hand], below = O.dir < 0;
+            let ext = Infinity;
+            for (let k = Math.max(0, rg.i0); k <= rg.i1; k++) (evs[k].notes || []).forEach(nt => { const yy = spec.yOf(nt.oct * 7 + nt.li); ext = below ? (ext === Infinity ? yy : Math.max(ext, yy)) : Math.min(ext, yy); });
+            const y = below ? Math.max(spec.yTop + 4 * S + 16, (ext === Infinity ? 0 : ext) + 22) : Math.min(spec.yTop - 15, (ext === Infinity ? 1e9 : ext) - 20);
+            const xa = rg.i1 < 0 ? barX0 : xOfBeat(barX0, W, evs[rg.i0].beat, N), xb = rg.i1 < 0 ? barX0 + W : xOfBeat(barX0, W, evs[rg.i1].beat, N);
+            const x1 = rg.fromPrev ? barX0 + 2 : xa - 9, x2 = rg.toNext ? barX0 + W : xb + 12;
+            const label = !rg.fromPrev || c === 0;
+            const tx = label ? 26 : 0;
+            if (label) out += `<text x="${f1(x1)}" y="${f1(y + 4)}" font-size="13" font-style="italic" font-weight="700" fill="currentColor" font-family="Georgia, serif">${O.label}</text>`;
+            out += `<path d="M${f1(x1 + tx)} ${f1(y)} H${f1(x2)}${rg.toNext ? '' : ' v' + (below ? -7 : 7)}" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+          });
         }
         out += `<rect class="hit" data-hand="${hand}" x="${x0}" y="${spec.yTop - 20}" width="44" height="80"><title>${hand === 'rh' ? '오른손' : '왼손'} 켜기/끄기</title></rect>`;
         out += '</g>';
@@ -1029,7 +1117,7 @@
     layout && (layout.lastSys = -1);
     render();
     $('sheet').scrollTo({ top: 0 });
-    setStatus('준비됨 · ' + SR.BARS + '마디' + (state.piece.ref ? ' · 참고: ' + state.piece.ref.file + ' ' + state.piece.ref.from + '~' + (state.piece.ref.from + SR.BARS - 1) + '마디' : ''));
+    setStatus('준비됨 · ' + SR.BARS + '마디' + (state.piece.ref ? ' · 참고: ' + (state.piece.ref.text || state.piece.ref.file) : ''));
   }
 
   function keyChanged() {
@@ -1100,17 +1188,17 @@
       const dy = e.clientX - g.y;
       if (Math.abs(dy) > 5) g.moved = true;
       if (!g.moved) return;
-      const now = performance.now();
-      g.v = 0.8 * g.v + 0.2 * ((e.clientX - g.ly) / Math.max(1, now - g.lt));
+      const now = e.timeStamp || performance.now(); // 이벤트가 찍힌 실제 시각 (처리가 밀려도 속도가 부풀지 않게)
+      g.v = now - g.lt > 120 ? 0 : 0.8 * g.v + 0.2 * Math.max(-3, Math.min(3, (e.clientX - g.ly) / Math.max(4, now - g.lt)));
       g.ly = e.clientX; g.lt = now;
       ld.pos = clampL(g.pos - dy / ldSp());
       ldRender(true);
     });
-    const ldEnd = () => {
+    const ldEnd = e => {
       const g = ld.drag; if (!g) return;
       ld.drag = null; ldial.classList.remove('drag');
       if (g.moved) {
-        let vel = performance.now() - g.lt > 90 ? 0 : -g.v / ldSp(); // 칸/ms
+        let vel = (e && e.timeStamp || performance.now()) - g.lt > 90 ? 0 : Math.max(-0.008, Math.min(0.008, -g.v / ldSp())); // 칸/ms
         if (Math.abs(vel) > 0.0006) {
           let last = performance.now();
           const glide = () => {
@@ -1233,8 +1321,8 @@
       const dx = e.clientX - g.x;
       if (Math.abs(dx) > 5) g.moved = true;
       if (!g.moved) return;
-      const now = performance.now();
-      g.v = 0.8 * g.v + 0.2 * ((e.clientX - g.lx) / Math.max(1, now - g.lt)); // px/ms
+      const now = e.timeStamp || performance.now(); // 이벤트가 찍힌 실제 시각 (처리가 밀려도 속도가 부풀지 않게)
+      g.v = now - g.lt > 120 ? 0 : 0.8 * g.v + 0.2 * Math.max(-3, Math.min(3, (e.clientX - g.lx) / Math.max(4, now - g.lt))); // px/ms
       g.lx = e.clientX; g.lt = now;
       cf.pos = g.pos - dx / spacing();
       cfRender(true);
@@ -1244,7 +1332,7 @@
       cf.drag = null; wrap.classList.remove('drag');
       if (g.moved) {
         // 관성: 세게 밀면 놓은 뒤에도 미끄러지다 마찰로 느려지고, 멈추면 가장 가까운 카드가 정면으로 온다 (회전목마라 끝이 없다)
-        let vel = performance.now() - g.lt > 90 ? 0 : -g.v / spacing(); // 칸/ms
+        let vel = (e && e.timeStamp || performance.now()) - g.lt > 90 ? 0 : Math.max(-0.008, Math.min(0.008, -g.v / spacing())); // 칸/ms
         if (Math.abs(vel) > 0.0006) {
           let last = performance.now();
           const glide = () => {
@@ -1389,18 +1477,18 @@
       const dx = e.clientY - g.x;
       if (Math.abs(dx) > 5) g.moved = true;
       if (!g.moved) return;
-      const now = performance.now();
-      g.v = 0.8 * g.v + 0.2 * ((e.clientY - g.lx) / Math.max(1, now - g.lt));
+      const now = e.timeStamp || performance.now(); // 이벤트가 찍힌 실제 시각 (처리가 밀려도 속도가 부풀지 않게)
+      g.v = now - g.lt > 120 ? 0 : 0.8 * g.v + 0.2 * Math.max(-3, Math.min(3, (e.clientY - g.lx) / Math.max(4, now - g.lt)));
       g.lx = e.clientY; g.lt = now;
       td.pos = clampT(g.pos - dx / tdSpacing());
       tdRender(true);
     });
-    const tdEnd = () => {
+    const tdEnd = e => {
       const g = td.drag; if (!g) return;
       td.drag = null; tdial.classList.remove('drag');
       if (g.moved) {
         // 관성: 놓는 순간의 속도로 계속 미끄러지다 마찰로 느려지고, 멈추면 가장 가까운 항목에 맞춘다
-        let vel = performance.now() - g.lt > 90 ? 0 : -g.v / tdSpacing(); // 칸/ms (놓기 직전에 멈췄으면 관성 없음)
+        let vel = (e && e.timeStamp || performance.now()) - g.lt > 90 ? 0 : Math.max(-0.008, Math.min(0.008, -g.v / tdSpacing())); // 칸/ms (놓기 직전에 멈췄으면 관성 없음)
         if (Math.abs(vel) > 0.0006) {
           let last = performance.now();
           const glide = () => {
