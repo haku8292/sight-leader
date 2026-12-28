@@ -7,7 +7,8 @@
 <meta name="claude:search" content="피아노 초견 연습용 웹 앱. 화면에는 악보만 보이고, 왼쪽 위 그랜드피아노 아이콘을 누르면 조성·레벨·템포 설정이 열린다. 쇼팽 전주곡 Op.28의 24개 조성 중 하나를 고르면 16마디 악보가 매번 새로 만들어지고, 빨간 바가 움직이며 소리를 들려준다. 오른손과 왼손을 따로 끄고 켤 수 있다. sight-reading trainer 라고도 부른다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Satisfy&family=Archivo:wght@800&family=Nanum+Pen+Script&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Satisfy&family=Archivo:wght@800&family=Nanum+Pen+Script&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Satisfy&family=Archivo:wght@800&family=Nanum+Pen+Script&display=swap" rel="stylesheet"></noscript>
 <style>
 /* 레이아웃: 화면 전체가 악보. 설정은 왼쪽 위 피아노 아이콘으로 여닫는 서랍, 재생은 오른쪽 아래에 떠 있다. */
 :root {
@@ -333,7 +334,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <h1 class="sr-only">초견 트레이너</h1>
 <div class="app">
   <div class="stage">
-    <div class="ver" id="ver" aria-hidden="true">v1.17.9</div>
+    <div class="ver" id="ver" aria-hidden="true">v1.17.10</div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
     <div class="drawer" id="drawer" hidden>
@@ -365,7 +366,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612281557'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612281639'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -374,7 +375,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612281557"></script>
-<script src="app.js?v=202612281557"></script>
+<script src="engine.js?v=202612281639"></script>
+<script src="app.js?v=202612281639"></script>
 </body>
 </html>

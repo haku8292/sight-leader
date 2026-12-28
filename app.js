@@ -561,7 +561,14 @@
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OAC) return;
     const dec = new OAC(1, 1, 44100); // 소리를 내지 않고 디코딩만 하는 문맥. 만들어진 버퍼는 다른 문맥에서도 쓸 수 있다
-    samples.forEach(s => {
+    // 약한 기기를 위해 한 번에 2개씩만 받아서 푼다. 한꺼번에 30개를 풀면 멈칫한다.
+    // 가운데 음(자주 쓰는 음역)부터 먼저 불러와서 앞쪽에서 소리가 빨리 난다.
+    const order = samples.slice().sort((x, y) => Math.abs(x.midi - 64) - Math.abs(y.midi - 64));
+    let next = 0;
+    const idle = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 400 }) : setTimeout(fn, 30));
+    function one() {
+      if (next >= order.length) return;
+      const s = order[next++];
       fetch('samples/' + s.name + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(ab => new Promise((ok, no) => {
         const p = dec.decodeAudioData(ab, ok, no); if (p && p.then) p.then(ok, no);
       })).then(buf => {
@@ -571,8 +578,9 @@
         const rms = Math.sqrt(e / Math.max(1, n));
         s.norm = rms > 0 ? 0.09 / rms : 1;
         s.buf = buf;
-      }).catch(() => { /* 못 받으면 합성음으로 */ });
-    });
+      }).catch(() => { /* 못 받으면 합성음으로 */ }).then(() => idle(one));
+    }
+    one(); one();
   }
   function nearestSample(midi) {
     let best = null, bd = 99;
@@ -972,7 +980,8 @@
   }
   function initKnock() {
     if (!window.DeviceMotionEvent) return;
-    window.addEventListener('devicemotion', onMotion); // 안드로이드는 권한 없이 바로 들어온다
+    if (!IOS_DM) return; // 안드로이드: 센서 노크 없음 (흔들림과 구분이 안 돼서 뺐다). 악보 빈 곳을 톡 누르는 걸로만 동작
+    window.addEventListener('devicemotion', onMotion);
     const DM = window.DeviceMotionEvent;
     if (typeof DM.requestPermission === 'function') { // 아이폰: 처음 한 번 손가락을 댄 순간에 권한을 묻는다 (허용하면 위 감시가 그대로 값을 받는다)
       document.addEventListener('pointerdown', () => {
@@ -1627,7 +1636,7 @@
     // 박물관 전시장: 선택된 인물만 위에서 조명을 받아 원래 그림으로, 나머지는 실루엣으로 서 있다
     ldial.innerHTML = '<div class="lfloor"></div><div class="lbeam"></div><div class="lpool"></div><div class="lamp"></div><div class="ldust">' +
       [8, 30, 52, 70, 42, 18].map((x, k) => `<i style="left:${x + 18}%;top:${(k * 13) % 60}%;animation-delay:${(-k * 0.83).toFixed(2)}s;animation-duration:${(4 + k * 0.6).toFixed(1)}s"></i>`).join('') + '</div>' +
-      SR.LEVELS.map((l, i) => `<div class="lcell${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}" style="left:${i * 25}%"><img class="sil" src="evo/sil${i + 1}.webp" alt="" draggable="false"><img class="fig" src="evo/fig${i + 1}.webp" alt="${l.name}" draggable="false"></div>`).join('');
+      SR.LEVELS.map((l, i) => `<div class="lcell${l.special ? ' special' : ''}" role="option" data-i="${i}" aria-label="${l.name}" style="left:${i * 25}%"><img class="sil" decoding="async" src="evo/sil${i + 1}.webp" alt="" draggable="false"><img class="fig" decoding="async" src="evo/fig${i + 1}.webp" alt="${l.name}" draggable="false"></div>`).join('');
     const lcs = [...ldial.querySelectorAll('.lcell')], lbeam = ldial.querySelector('.lbeam');
     armTick(ldial);
     function ldRender() {
@@ -1690,7 +1699,7 @@
 
     // ---- 작곡가 커버플로우: 6장이 무한히 도는 회전목마. 정면에 온 작곡가가 곧 선택된 스타일 ----
     const ids = Object.keys(SR.STYLES), NC = ids.length, wrap = $('styles');
-    wrap.innerHTML = ids.map(id => `<div class="cs" role="option" data-style="${id}" aria-label="${COMPOSER[id]}" title="${COMPOSER[id]}"><div class="fl"><div class="face off"><img src="faces/${id}.webp" alt="" draggable="false"></div><div class="face on"><img src="faces/${id}_on.webp" alt="" draggable="false"></div></div><div class="refl"><img class="off" src="faces/${id}.webp" alt=""><img class="on" src="faces/${id}_on.webp" alt=""></div></div>`).join('');
+    wrap.innerHTML = ids.map(id => `<div class="cs" role="option" data-style="${id}" aria-label="${COMPOSER[id]}" title="${COMPOSER[id]}"><div class="fl"><div class="face off"><img src="faces/${id}.webp" alt="" draggable="false" decoding="async"></div><div class="face on"><img src="faces/${id}_on.webp" alt="" draggable="false" decoding="async"></div></div><div class="refl"><img class="off" src="faces/${id}.webp" alt=""><img class="on" src="faces/${id}_on.webp" alt=""></div></div>`).join('');
     const cards = [...wrap.querySelectorAll('.cs')];
     const cf = { pos: Math.max(0, ids.indexOf(state.style)), target: 0, raf: 0, size: 140, drag: null };
     armTick(wrap);
@@ -1984,4 +1993,10 @@
   init();
   // 첫 화면이 그려진 뒤에 피아노 음원을 받는다 (시작 속도를 위해)
   setTimeout(loadSamples, 1200);
+  // 이미지·소리·글꼴을 폰에 저장해 두는 서비스워커 (github.io 에서만 동작)
+  try {
+    if ('serviceWorker' in navigator && /\.github\.io$/.test(location.hostname)) {
+      window.addEventListener('load', () => setTimeout(() => navigator.serviceWorker.register('sw.js').catch(() => {}), 2500));
+    }
+  } catch (e) { /* 저장 기능 없이도 앱은 동작 */ }
 })();
