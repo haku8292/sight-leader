@@ -1151,7 +1151,15 @@
       ["연습은 근육에", "두뇌를 넣는다"],
       ["한 번도 이긴 적이 없는", "것처럼 연습하라"]
     ];
-    let pgNoteLast = -1;
+    let pgNoteLast = -1, pgBag = []; // 한 바퀴(사이클) 동안은 한 번 나온 격언이 다시 나오지 않는다: 다 나오면 다시 섞는다
+    const pgNoteNext = () => {
+      if (!pgBag.length) {
+        pgBag = PG_NOTES.map((_, k) => k);
+        for (let k = pgBag.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [pgBag[k], pgBag[r]] = [pgBag[r], pgBag[k]]; }
+        if (pgBag.length > 1 && pgBag[pgBag.length - 1] === pgNoteLast) { const r = Math.floor(Math.random() * (pgBag.length - 1)); [pgBag[pgBag.length - 1], pgBag[r]] = [pgBag[r], pgBag[pgBag.length - 1]]; } // 새 바퀴의 첫 격언이 직전과 같지 않게 (뒤에서부터 꺼낸다)
+      }
+      return (pgNoteLast = pgBag.pop());
+    };
     try { document.fonts && document.fonts.load('40px "Nanum Pen Script"', PG_NOTES.map(n => n.join('')).join('')); } catch (_) { /* 무시 */ }
     function begin() {
       const W = sheet.clientWidth, H = sheet.clientHeight, st = sheet.scrollTop;
@@ -1164,7 +1172,7 @@
       t.back = mk('pgback', t.flap);
       t.noteBox = mk('pgnotes', t.flap); t.note = mk('pgnote', t.noteBox); // 젖혀진 종이 뒷면의 낙서 (글씨는 거울처럼 뒤집히지 않게 바로 세운다)
       t.note.style.transform = 'translate(' + (W - 80).toFixed(1) + 'px,' + 90 + 'px) scaleX(-1) rotate(128deg) translate(-50%,-50%)'; // 종이 뒷면 한 곳에 고정: 종이와 함께 움직인다
-      let ni; do { ni = Math.floor(Math.random() * PG_NOTES.length); } while (ni === pgNoteLast && PG_NOTES.length > 1); pgNoteLast = ni;
+      const ni = pgNoteNext(); t.noteIdx = ni;
       t.note.innerHTML = PG_NOTES[ni].map(s => '<span>' + s + '</span>').join('<br>'); t.note.style.fontSize = Math.round(clamp(W * 0.07, 20, 40) * Math.min(1, 10 / Math.max(...PG_NOTES[ni].map(l => l.length)))) + 'px';
       t.front.scrollTop = st; t.flapIn.scrollTop = st;
       t.saved = { piece: state.piece, prog: state.prog, progSig: state.progSig, bpm: state.bpm, tempoSig: state.tempoSig, genSig, top: st };
@@ -1186,6 +1194,7 @@
         if (k < 1) return requestAnimationFrame(step);
         page.remove();
         if (!done && s) { // 놓은 자리가 모자라면 원래 악보로 되돌린다
+          if (cur.noteIdx !== undefined) pgBag.push(cur.noteIdx); // 넘기지 못했으면 그 격언은 아직 안 쓴 것으로 돌려 둔다
           state.piece = s.piece; state.prog = s.prog; state.progSig = s.progSig; state.bpm = s.bpm; state.tempoSig = s.tempoSig; genSig = s.genSig;
           if (tdSyncHook) tdSyncHook(); refreshTempoUI();
           layout && (layout.lastSys = -1); render(); sheet.scrollTop = s.top;
