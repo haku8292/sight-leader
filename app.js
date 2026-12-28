@@ -946,7 +946,7 @@
     { // [임시 진단] 센서가 들어오는지, 톡 세기가 얼마인지 버전 표시 옆에 보여 준다
       const t0 = performance.now(); if (!knock.pk || t0 - knock.pkAt > 8000) { knock.pk = 0; knock.pkAt = t0; } knock.pk = Math.max(knock.pk, m);
       let d = document.getElementById('kdbg'); if (!d) { d = document.createElement('div'); d.id = 'kdbg'; d.style.cssText = 'position:absolute;right:52px;bottom:6px;z-index:2;font:600 10px/1 ui-monospace,Menlo,monospace;color:#17120d;opacity:.55;pointer-events:none'; document.getElementById('ver').parentElement.appendChild(d); }
-      if (t0 - (knock.dAt || 0) > 150) { knock.dAt = t0; d.textContent = (IOS_DM ? 'I ' : 'A ') + 'js24 n' + knock.n + ' k' + (knock.k || 0) + ' pk' + knock.pk.toFixed(1) + ' th' + knockTh().toFixed(1) + ' b' + (knock.busy || 0); }
+      if (t0 - (knock.dAt || 0) > 150) { knock.dAt = t0; d.textContent = (IOS_DM ? 'I ' : 'A ') + 'js2418 n' + knock.n + ' k' + (knock.k || 0) + ' pk' + knock.pk.toFixed(1) + ' th' + knockTh().toFixed(1) + ' | ' + (knock.res || '-') + ' b' + (knock.busy || 0) + ' ns' + (knock.ns || 0) + ' p' + (knock.pkd || 0).toFixed(1); }
     }
     const now = performance.now();
     // 노크는 짧고 한 번 '톡' 하고 끝난다. 흔들기는 센 움직임이 계속 이어진다.
@@ -962,7 +962,8 @@
         const t0 = now, th0 = th;
         setTimeout(() => {
           const busy = knock.hist.filter(h => h[0] >= t0 - 100 && h[0] <= t0 + 150 && h[2] > th0 * 0.5).length; // 변화가 컸던 표본 수 (톡: 대개 5개 이하, 흔들기: 8개 이상)
-          knock.busy = busy;
+          const win = knock.hist.filter(h => h[0] >= t0 - 100 && h[0] <= t0 + 150); // [임시 진단] 마지막 판정의 근거: ns=그 구간 표본 수, p=구간 최대 세기
+          knock.busy = busy; knock.ns = win.length; knock.pkd = Math.max(...win.map(h => h[1])); knock.res = busy >= KNOCK_BUSY ? 'X' : 'O';
           if (busy >= KNOCK_BUSY) return; // 흔들기: 노크 아님
           knock.k = (knock.k || 0) + 1; knockHit();
         }, 150);
