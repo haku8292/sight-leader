@@ -908,7 +908,10 @@
 
   // ---------- 노크 조작: 기기를 톡 치면 가속도 센서가 알아챈다 ----------
   // 1번 = 재생 / 일시정지 / 이어서 재생, 2번 = 새 악보. 센서를 못 쓰면 악보의 빈 곳을 톡 치는 것으로 대신한다
-  const KNOCK_MIN = (window.DeviceMotionEvent && typeof window.DeviceMotionEvent.requestPermission === 'function') ? 2.2 : 0.5, KNOCK_RATIO = 4, KNOCK_GAP = 110, KNOCK_WAIT = 450;
+  const IOS_DM = !!(window.DeviceMotionEvent && typeof window.DeviceMotionEvent.requestPermission === 'function');
+  // 아이폰은 그대로(최소 2.2, 평소 흔들림의 4배). 안드로이드는 같은 노크가 약하게 잡혀서 기준을 낮추고(0.8~1.2), 센서가 거칠어도 기준이 1.2 위로 올라가 둔해지지 않게 상한을 둔다
+  const KNOCK_MIN = IOS_DM ? 2.2 : 0.8, KNOCK_RATIO = IOS_DM ? 4 : 2, KNOCK_MAX = IOS_DM ? 1e9 : 1.2, KNOCK_GAP = 110, KNOCK_WAIT = 450;
+  const knockTh = (noise = knock.noise) => Math.min(KNOCK_MAX, Math.max(KNOCK_MIN, noise * KNOCK_RATIO));
   const knock = { ok: false, lp: null, noise: 0, last: 0, count: 0, hitAt: -1e9, asked: false };
   (function () { // 재생 중 화면을 누르면 진행 중이던 부드러운 스크롤이 멈추는 것을 막는다: 누르는 동안 멈춘 만큼 목표 위치까지 마저 이동
     const sh = $('sheet'); if (!sh) return;
@@ -942,10 +945,10 @@
     { // [임시 진단] 센서가 들어오는지, 톡 세기가 얼마인지 버전 표시 옆에 보여 준다
       const t0 = performance.now(); if (!knock.pk || t0 - knock.pkAt > 8000) { knock.pk = 0; knock.pkAt = t0; } knock.pk = Math.max(knock.pk, m);
       let d = document.getElementById('kdbg'); if (!d) { d = document.createElement('div'); d.id = 'kdbg'; d.style.cssText = 'position:absolute;right:52px;bottom:6px;z-index:2;font:600 10px/1 ui-monospace,Menlo,monospace;color:#17120d;opacity:.55;pointer-events:none'; document.getElementById('ver').parentElement.appendChild(d); }
-      if (t0 - (knock.dAt || 0) > 150) { knock.dAt = t0; d.textContent = 'n' + knock.n + ' k' + (knock.k || 0) + ' pk' + knock.pk.toFixed(1) + ' th' + Math.max(KNOCK_MIN, knock.noise * KNOCK_RATIO).toFixed(1); }
+      if (t0 - (knock.dAt || 0) > 150) { knock.dAt = t0; d.textContent = 'n' + knock.n + ' k' + (knock.k || 0) + ' pk' + knock.pk.toFixed(1) + ' th' + knockTh().toFixed(1); }
     }
     const now = performance.now();
-    if (m > Math.max(KNOCK_MIN, knock.noise * KNOCK_RATIO) && now - knock.last > KNOCK_GAP) { knock.last = now; knock.k = (knock.k || 0) + 1; knockHit(); }
+    if (m > knockTh() && now - knock.last > KNOCK_GAP) { knock.last = now; knock.k = (knock.k || 0) + 1; knockHit(); }
   }
   function initKnock() {
     if (!window.DeviceMotionEvent) return;

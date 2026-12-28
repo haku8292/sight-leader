@@ -333,7 +333,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <h1 class="sr-only">초견 트레이너</h1>
 <div class="app">
   <div class="stage">
-    <div class="ver" id="ver" aria-hidden="true">v1.20</div>
+    <div class="ver" id="ver" aria-hidden="true">v1.21</div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
     <div class="drawer" id="drawer" hidden>
@@ -365,7 +365,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612281511'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612281515'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -374,7 +374,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612281511"></script>
-<script src="app.js?v=202612281511"></script>
+<script src="engine.js?v=202612281515"></script>
+<script src="app.js?v=202612281515"></script>
 </body>
 </html>
