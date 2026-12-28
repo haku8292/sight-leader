@@ -932,13 +932,18 @@
   function onMotion(e) {
     const g = e.accelerationIncludingGravity;
     if (!g || g.x == null) return;
-    knock.ok = true;
+    knock.ok = true; knock.n = (knock.n || 0) + 1; // [임시 진단]
     const cur = [g.x, g.y, g.z];
     if (!knock.lp) { knock.lp = cur.slice(); return; }
     let m = 0;
     for (let k = 0; k < 3; k++) { knock.lp[k] = 0.9 * knock.lp[k] + 0.1 * cur[k]; m += (cur[k] - knock.lp[k]) ** 2; }
     m = Math.sqrt(m); // 중력과 느린 움직임을 뺀 '톡' 성분
     knock.noise = 0.98 * knock.noise + 0.02 * m;
+    { // [임시 진단] 센서가 들어오는지, 톡 세기가 얼마인지 버전 표시 옆에 보여 준다
+      const t0 = performance.now(); if (!knock.pk || t0 - knock.pkAt > 3000) { knock.pk = 0; knock.pkAt = t0; } knock.pk = Math.max(knock.pk, m);
+      let d = document.getElementById('kdbg'); if (!d) { d = document.createElement('div'); d.id = 'kdbg'; d.style.cssText = 'position:absolute;right:52px;bottom:6px;z-index:2;font:600 10px/1 ui-monospace,Menlo,monospace;color:#17120d;opacity:.55;pointer-events:none'; document.getElementById('ver').parentElement.appendChild(d); }
+      if (t0 - (knock.dAt || 0) > 150) { knock.dAt = t0; d.textContent = 'n' + knock.n + ' pk' + knock.pk.toFixed(1) + ' th' + Math.max(KNOCK_MIN, knock.noise * KNOCK_RATIO).toFixed(1); }
+    }
     const now = performance.now();
     if (m > Math.max(KNOCK_MIN, knock.noise * KNOCK_RATIO) && now - knock.last > KNOCK_GAP) { knock.last = now; knockHit(); }
   }
