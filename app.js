@@ -945,7 +945,7 @@
     { // [임시 진단] 센서가 들어오는지, 톡 세기가 얼마인지 버전 표시 옆에 보여 준다
       const t0 = performance.now(); if (!knock.pk || t0 - knock.pkAt > 8000) { knock.pk = 0; knock.pkAt = t0; } knock.pk = Math.max(knock.pk, m);
       let d = document.getElementById('kdbg'); if (!d) { d = document.createElement('div'); d.id = 'kdbg'; d.style.cssText = 'position:absolute;right:52px;bottom:6px;z-index:2;font:600 10px/1 ui-monospace,Menlo,monospace;color:#17120d;opacity:.55;pointer-events:none'; document.getElementById('ver').parentElement.appendChild(d); }
-      if (t0 - (knock.dAt || 0) > 150) { knock.dAt = t0; d.textContent = 'n' + knock.n + ' k' + (knock.k || 0) + ' pk' + knock.pk.toFixed(1) + ' th' + knockTh().toFixed(1); }
+      if (t0 - (knock.dAt || 0) > 150) { knock.dAt = t0; d.textContent = (IOS_DM ? 'I ' : 'A ') + 'js21 n' + knock.n + ' k' + (knock.k || 0) + ' pk' + knock.pk.toFixed(1) + ' th' + knockTh().toFixed(1); }
     }
     const now = performance.now();
     if (m > knockTh() && now - knock.last > KNOCK_GAP) { knock.last = now; knock.k = (knock.k || 0) + 1; knockHit(); }
