@@ -908,7 +908,7 @@
 
   // ---------- 노크 조작: 기기를 톡 치면 가속도 센서가 알아챈다 ----------
   // 1번 = 재생 / 일시정지 / 이어서 재생, 2번 = 새 악보. 센서를 못 쓰면 악보의 빈 곳을 톡 치는 것으로 대신한다
-  const KNOCK_MIN = (window.DeviceMotionEvent && typeof window.DeviceMotionEvent.requestPermission === 'function') ? 2.2 : 1.2, KNOCK_RATIO = 4, KNOCK_GAP = 110, KNOCK_WAIT = 450;
+  const KNOCK_MIN = (window.DeviceMotionEvent && typeof window.DeviceMotionEvent.requestPermission === 'function') ? 2.2 : 0.5, KNOCK_RATIO = 4, KNOCK_GAP = 110, KNOCK_WAIT = 450;
   const knock = { ok: false, lp: null, noise: 0, last: 0, count: 0, hitAt: -1e9, asked: false };
   (function () { // 재생 중 화면을 누르면 진행 중이던 부드러운 스크롤이 멈추는 것을 막는다: 누르는 동안 멈춘 만큼 목표 위치까지 마저 이동
     const sh = $('sheet'); if (!sh) return;
