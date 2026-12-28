@@ -938,81 +938,31 @@
   // 화면 아래 안내: 지금 할 수 있는 노크 동작
   function setPlayButton() { /* 재생 버튼이 없어졌다: 상태는 빨간 진행 바로 보인다 */ }
 
-  // ---------- 노크 조작: 기기를 톡 치면 가속도 센서가 알아챈다 ----------
-  // 1번 = 재생 / 일시정지 / 이어서 재생, 2번 = 새 악보. 센서를 못 쓰면 악보의 빈 곳을 톡 치는 것으로 대신한다
-  // 아이폰인지는 기기 정보로 본다 (안드로이드 크롬도 requestPermission 함수를 갖고 있어서 그것만으로는 구별되지 않는다)
-  const IOS_DM = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  // 아이폰은 그대로(최소 2.2, 평소 흔들림의 4배). 안드로이드는 같은 노크가 약하게 잡혀서 기준을 낮추고(0.8~1.2), 센서가 거칠어도 기준이 1.2 위로 올라가 둔해지지 않게 상한을 둔다
-  const KNOCK_MIN = IOS_DM ? 2.2 : 0.8, KNOCK_RATIO = IOS_DM ? 4 : 2, KNOCK_MAX = IOS_DM ? 1e9 : 1.2, KNOCK_GAP = 110, KNOCK_WAIT = 450, KNOCK_BUSY = 6;
-  const knockTh = (noise = knock.noise) => Math.min(KNOCK_MAX, Math.max(KNOCK_MIN, noise * KNOCK_RATIO));
-  const knock = { ok: false, lp: null, noise: 0, last: 0, count: 0, hitAt: -1e9, asked: false };
+  // ---------- 터치 조작 (센서는 쓰지 않는다) ----------
+  // 악보의 빈 곳을 톡 누른다. 멈춰 있으면 재생 / 재생 중이면 일시정지 / 일시정지 중이면 이어서 재생.
+  // 일시정지·이어서 재생을 한 직후 0.5초 안에 한 번 더 누르면(더블 노크) 정지: 음악을 멈추고 진행 바가 첫 마디로 돌아간다.
+  // 멈춰 있다가 재생을 시작한 첫 터치는 더블 노크 후보로 치지 않는다.
+  const TAP_DOUBLE_MS = 500;
+  const tapSt = { at: -1e9, cand: false, stopAt: -1e9 };
   (function () { // 재생 중 화면을 누르면 진행 중이던 부드러운 스크롤이 멈추는 것을 막는다: 누르는 동안 멈춘 만큼 목표 위치까지 마저 이동
     const sh = $('sheet'); if (!sh) return;
     const fin = () => { const s = layout && layout.scrollTo; if (s && play.on && performance.now() < s.until + 600 && Math.abs(sh.scrollTop - s.top) > 2) slowScroll(sh, s.top, false); };
     sh.addEventListener('pointerup', () => setTimeout(fin, 30), { passive: true });
     sh.addEventListener('touchend', () => setTimeout(fin, 30), { passive: true });
   })();
-  function knockAct(n) {
-    if (n === 1) { if (play.paused) resumePlay(); else if (play.on) pausePlay(); else startPlay(); }
-    else if (n === 2) { if (play.on) stopPlay(false); } // 정지: 빨간 진행 바가 첫 마디로 돌아간다
-    else if (n === 3) newPiece(true); // 새 악보 (예전 새 악보 버튼 자리)
-  }
-  function knockHit() { // 노크(또는 대신 톡) 한 번을 센다
-    const el = $('sheet'); el.classList.add('kn'); setTimeout(() => el.classList.remove('kn'), 140); // 노크가 잡혔다는 표시: 악보 테두리가 잠깐 밝아진다
-    // 기다리지 않고 바로 실행한다 (반응이 늦지 않게). 짧은 간격으로 이어서 치면 그 횟수의 동작으로 이어진다: 1번 재생·정지·이어서 재생 → 2번 정지 → 3번 새 악보
+  function touchCmd() {
+    const el = $('sheet'); el.classList.add('kn'); setTimeout(() => el.classList.remove('kn'), 140); // 눌림 표시: 악보 테두리가 잠깐 밝아진다
     const now = performance.now();
-    knock.count = now - knock.hitAt > KNOCK_WAIT ? 1 : knock.count + 1;
-    knock.hitAt = now;
-    knockAct(knock.count);
-  }
-  function onMotion(e) {
-    const g = e.accelerationIncludingGravity;
-    if (!g || g.x == null) return;
-    knock.ok = true; knock.n = (knock.n || 0) + 1; // [임시 진단]
-    const cur = [g.x, g.y, g.z];
-    if (!knock.lp) { knock.lp = cur.slice(); return; }
-    let m = 0;
-    for (let k = 0; k < 3; k++) { knock.lp[k] = 0.9 * knock.lp[k] + 0.1 * cur[k]; m += (cur[k] - knock.lp[k]) ** 2; }
-    m = Math.sqrt(m); // 중력과 느린 움직임을 뺀 '톡' 성분
-    knock.noise = 0.98 * knock.noise + 0.02 * m;
-    { // [임시 진단] 센서가 들어오는지, 톡 세기가 얼마인지 버전 표시 옆에 보여 준다
-      const t0 = performance.now(); if (!knock.pk || t0 - knock.pkAt > 8000) { knock.pk = 0; knock.pkAt = t0; } knock.pk = Math.max(knock.pk, m);
-      let d = document.getElementById('kdbg'); if (!d) { d = document.createElement('div'); d.id = 'kdbg'; d.style.cssText = 'position:absolute;right:52px;bottom:6px;z-index:2;font:600 10px/1 ui-monospace,Menlo,monospace;color:#17120d;opacity:.55;pointer-events:none'; document.getElementById('ver').parentElement.appendChild(d); }
-      if (t0 - (knock.dAt || 0) > 150) { knock.dAt = t0; d.textContent = (IOS_DM ? 'I ' : 'A ') + 'js2418 n' + knock.n + ' k' + (knock.k || 0) + ' pk' + knock.pk.toFixed(1) + ' th' + knockTh().toFixed(1) + ' | ' + (knock.res || '-') + ' b' + (knock.busy || 0) + ' ns' + (knock.ns || 0) + ' p' + (knock.pkd || 0).toFixed(1); }
+    if (now - tapSt.stopAt <= TAP_DOUBLE_MS) return; // 정지 직후 이어진 3번째 이후 터치는 무시
+    if (tapSt.cand && now - tapSt.at <= TAP_DOUBLE_MS) { // 더블 노크
+      tapSt.cand = false; tapSt.stopAt = now;
+      if (play.on) stopPlay(false);
+      return;
     }
-    const now = performance.now();
-    // 노크는 짧고 한 번 '톡' 하고 끝난다. 흔들기는 센 움직임이 계속 이어진다.
-    // 안드로이드: 센 움직임이 감지되면 0.15초 뒤에, 그 앞 0.1초·뒤 0.15초 동안 움직임이 이어졌는지 보고 이어졌으면(흔들기) 노크로 치지 않는다. 아이폰은 기존대로 바로 처리한다
-    const th = knockTh();
-    if (!knock.hist) knock.hist = [];
-    const jerk = knock.prev ? Math.hypot(cur[0] - knock.prev[0], cur[1] - knock.prev[1], cur[2] - knock.prev[2]) : 0; knock.prev = cur; // 직전 표본과의 차이: 톡은 한두 표본만 크고, 흔들기는 계속 크다
-    knock.hist.push([now, m, jerk]); while (knock.hist.length && now - knock.hist[0][0] > 400) knock.hist.shift();
-    if (m > th && now - knock.last > KNOCK_GAP) {
-      knock.last = now;
-      if (IOS_DM) { knock.k = (knock.k || 0) + 1; knockHit(); }
-      else {
-        const t0 = now, th0 = th;
-        setTimeout(() => {
-          const busy = knock.hist.filter(h => h[0] >= t0 - 100 && h[0] <= t0 + 150 && h[2] > th0 * 0.5).length; // 변화가 컸던 표본 수 (톡: 대개 5개 이하, 흔들기: 8개 이상)
-          const win = knock.hist.filter(h => h[0] >= t0 - 100 && h[0] <= t0 + 150); // [임시 진단] 마지막 판정의 근거: ns=그 구간 표본 수, p=구간 최대 세기
-          knock.busy = busy; knock.ns = win.length; knock.pkd = Math.max(...win.map(h => h[1])); knock.res = busy >= KNOCK_BUSY ? 'X' : 'O';
-          if (busy >= KNOCK_BUSY) return; // 흔들기: 노크 아님
-          knock.k = (knock.k || 0) + 1; knockHit();
-        }, 150);
-      }
-    }
-  }
-  function initKnock() {
-    if (!window.DeviceMotionEvent) return;
-    if (!IOS_DM) return; // 안드로이드: 센서 노크 없음 (흔들림과 구분이 안 돼서 뺐다). 악보 빈 곳을 톡 누르는 걸로만 동작
-    window.addEventListener('devicemotion', onMotion);
-    const DM = window.DeviceMotionEvent;
-    if (typeof DM.requestPermission === 'function') { // 아이폰: 처음 한 번 손가락을 댄 순간에 권한을 묻는다 (허용하면 위 감시가 그대로 값을 받는다)
-      document.addEventListener('pointerdown', () => {
-        if (knock.asked) return; knock.asked = true;
-        try { const r = DM.requestPermission(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 권한을 못 물으면 톡으로 대신 */ }
-      }, { capture: true });
-    }
+    tapSt.at = now;
+    if (!play.on) { tapSt.cand = false; startPlay(); }
+    else if (play.paused) { tapSt.cand = true; resumePlay(); }
+    else { tapSt.cand = true; pausePlay(); }
   }
 
   // ---- 페이지 터너 ----
@@ -1021,7 +971,8 @@
     const sheet = $('sheet'), stage = sheet.parentElement;
     const mkEl = (id) => { const d = document.createElement('div'); d.id = id; d.setAttribute('aria-hidden', 'true'); stage.appendChild(d); return d; };
     const corner = mkEl('pgCorner');
-    let t = null;
+    const hint = mkEl('pgHint'); hint.appendChild(document.createElement('i')); // 모서리가 살짝 들린 모양: 끌 수 있다는 표시
+    let t = null, demoRun = false;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     function mk(cls, parent) { const d = document.createElement('div'); d.className = cls; parent.appendChild(d); return d; }
     // ----- 대각선 접힘 (오른쪽 위 모서리) -----
@@ -1238,6 +1189,7 @@
       t.front.scrollTop = st; t.flapIn.scrollTop = st;
       t.saved = { piece: state.piece, prog: state.prog, progSig: state.progSig, bpm: state.bpm, tempoSig: state.tempoSig, genSig, top: st };
       t.page = wrap; t.W = W; t.H = H;
+      t.s0 = hint.offsetWidth || 0; hint.style.opacity = '0'; // 힌트로 보이던 접힌 크기에서 그대로 이어서 접는다 (펴졌다가 다시 접히지 않게)
       // 재생 중이면 소리를 짧게 줄인 뒤 멈춘다 (갑자기 끊기는 소리가 나지 않게)
       if (play.on && audio.master && audio.ctx) { try { audio.master.gain.cancelScheduledValues(0); audio.master.gain.setTargetAtTime(0.0001, audio.ctx.currentTime, 0.02); } catch (e) { /* 무시 */ } setTimeout(() => newPiece(true), 90); }
       else newPiece(true); // 아래 페이지: 새 악보
@@ -1247,7 +1199,7 @@
       const page = t.page, s = t.saved, W = t.W, t0 = performance.now(), dur = done ? 240 : 190, cur = t;
       const fromP = { x: t.P.x, y: t.P.y };
       const toP = done ? { x: -2 * W, y: fromP.y * 0.5 } : { x: W, y: 0 };
-      t.anim = true; pageSound();
+      t.anim = true; if (!demoRun) pageSound();
       (function step(now) {
         const k = clamp((now - t0) / dur, 0, 1), e = 1 - Math.pow(1 - k, 3);
         cur.P = { x: fromP.x + (toP.x - fromP.x) * e, y: fromP.y + (toP.y - fromP.y) * e };
@@ -1261,6 +1213,7 @@
           layout && (layout.lastSys = -1); render(); sheet.scrollTop = s.top;
         }
         if (t === cur) t = null;
+        hint.style.opacity = '';
       })(t0);
     }
     function bind(el, mode) {
@@ -1276,12 +1229,12 @@
         const n = performance.now(); t.vx = (t.lx - e.clientX) / Math.max(1, n - t.lt); t.lx = e.clientX; t.lt = n;
         const ddx = Math.min(0, e.clientX - t.x0), ddy = Math.max(0, e.clientY - t.y0); // 잡은 모서리를 왼쪽·아래로만 끈다
         if (!t.page) { if (Math.hypot(ddx, ddy) < 8) return; begin(); }
-        t.P = { x: sheet.clientWidth + ddx, y: ddy }; t.dx = ddx; paint();
+        t.P = { x: sheet.clientWidth - t.s0 + ddx, y: t.s0 + ddy }; t.dx = ddx; paint(); // 접힌 모서리 점의 처음 위치 = 힌트가 접힌 모양
       });
       const up = e => {
         if (!t || t.anim || t.mode !== mode || e.pointerId !== t.id) return;
         if (!t.page) { // 끌지 않고 뗀 것 = 탭: 영역이 커서 가린 아래 요소(제목 글자 등)에 눌림을 그대로 넘겨 준다
-          const x = e.clientX, y = e.clientY; t = null;
+          const x = e.clientX, y = e.clientY; t = null; hint.style.opacity = '';
           if (e.type === 'pointerup') { el.style.pointerEvents = 'none'; const under = document.elementFromPoint(x, y); el.style.pointerEvents = ''; if (under) under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })); }
           return;
         }
@@ -1292,9 +1245,39 @@
       el.addEventListener('pointercancel', up);
     }
     bind(corner, 'corner');
+    // 처음 한 번만: 모서리를 손가락으로 잡아 끌었다 놓는 모습을 보여 준다 (설정창이 닫히고 가만히 있을 때)
+    let touched = false;
+    document.addEventListener('pointerdown', e => { if (e.isTrusted) touched = true; }, { capture: true, passive: true });
+    function seenDemo() { try { return !!localStorage.getItem('sr_pgdemo'); } catch (_) { return !!window.__pgDemoDone; } }
+    function markDemo() { window.__pgDemoDone = true; try { localStorage.setItem('sr_pgdemo', '1'); } catch (_) { /* 저장이 안 되면 이번 접속에서만 한 번 */ } }
+    function runDemo() {
+      const r = corner.getBoundingClientRect(), W = sheet.clientWidth;
+      const x0 = r.right - 12, y0 = r.top + 12, dx = -W * 0.17, dy = W * 0.14, id = 77;
+      const fin = document.createElement('div'); fin.id = 'pgFinger'; document.body.appendChild(fin);
+      const ev = (type, x, y) => corner.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0 }));
+      const T = { down: 350, out: 900, hold: 450, back: 700 }, tot = T.down + T.out + T.hold + T.back, t0 = performance.now();
+      demoRun = true; let started = false, ended = false, lx = x0, ly = y0;
+      const end = (cancel) => { if (ended) return; ended = true; ev(cancel ? 'pointercancel' : 'pointerup', lx, ly); fin.remove(); setTimeout(() => { demoRun = false; }, 600); };
+      (function step(now) {
+        if (touched || play.on) return end(true);
+        const el = now - t0; let k;
+        if (el < T.down) k = 0; else if (el < T.down + T.out) k = (el - T.down) / T.out; else if (el < T.down + T.out + T.hold) k = 1; else k = 1 - (el - T.down - T.out - T.hold) / T.back;
+        k = clamp(k, 0, 1); const e = k * k * (3 - 2 * k);
+        lx = x0 + dx * e; ly = y0 + dy * e;
+        fin.style.left = lx + 'px'; fin.style.top = ly + 'px';
+        if (!started) { started = true; ev('pointerdown', lx, ly); } else if (el >= T.down) ev('pointermove', lx, ly);
+        if (el < tot) requestAnimationFrame(step); else end(false);
+      })(t0);
+    }
+    // 맨 처음 설정창을 닫는 순간에 한 번 보여 준다
+    window.__pgDemoHook = () => {
+      if (seenDemo()) return;
+      markDemo(); touched = false; // 창을 닫은 그 터치는 세지 않는다
+      setTimeout(() => { if (!t && !play.on && !touched) runDemo(); else { window.__pgDemoDone = false; try { localStorage.removeItem('sr_pgdemo'); } catch (_) { /* 무시 */ } } }, 450);
+    };
   }
   // 센서가 없을 때: 악보의 빈 곳 톡이 노크를 대신한다
-  function tapKnock() { if (!knock.ok) knockHit(); }
+  function tapKnock() { touchCmd(); }
   // 소리는 손가락을 댄 적이 있어야 켤 수 있어서, 첫 터치에 미리 켜 둔다 (그래야 노크로 시작해도 소리가 난다)
   function setStatus(t) { /* 상태 표시는 없앴다 */ }
 
@@ -1416,6 +1399,7 @@
     const wasOpen = !drawer.hidden;
     if (open && !wasOpen) pausePlay();
     drawer.hidden = !open;
+    if (!open && wasOpen && window.__pgDemoHook) window.__pgDemoHook();
     if (state.piece && state.piece.titleFull && state.piece.titleFull !== state.piece.titleParts) { layout && (layout.lastSys = -1); render(); } // 열릴 땐 작곡가 줄을 넣고, 닫힐 땐 뺀다
     $('score').classList.toggle('ctl-on', !!open);
     $('scrim').hidden = !open;
@@ -1984,7 +1968,6 @@
     $('scrim').addEventListener('click', () => setDrawer(false));
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) setDrawer(false); });
 
-    initKnock();
     initPageTurn();
 
     let resizeTimer = 0;

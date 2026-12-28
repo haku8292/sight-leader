@@ -8,7 +8,7 @@ function kind(url) {
   if (url.origin === self.location.origin) {
     const p = url.pathname;
     if (/\/samples\/[^/]+\.mp3$/.test(p)) return 'cache-first'; // 바뀌지 않는 소리 파일
-    if (/\/(faces|evo)\/[^/]+\.webp$/.test(p)) return 'swr';
+    if (/\/(faces|evo|paper)\/[^/]+\.webp$/.test(p)) return 'swr';
     if (/\/kw\/[^/]+\.js$/.test(p)) return 'swr';
     return null;
   }

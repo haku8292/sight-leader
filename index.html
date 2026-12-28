@@ -54,9 +54,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   linear-gradient(270deg, rgba(90,60,25,.30) 0, rgba(90,60,25,.12) 14px, rgba(90,60,25,0) 46px),
   linear-gradient(180deg, rgba(100,70,30,.16) 0, rgba(100,70,30,0) 36px, rgba(100,70,30,0) calc(100% - 36px), rgba(100,70,30,.18) 100%),
   radial-gradient(ellipse at 45% 45%, rgba(255,250,235,0) 55%, rgba(120,85,40,.18) 100%),
-  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45  0 0 0 0 .33  0 0 0 0 .18  0 0 0 .38 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23g%29'/%3E%3C/svg%3E"),
-  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .09' numOctaves='3' seed='9' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .55  0 0 0 0 .42  0 0 0 0 .22  0 0 0 .17 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23f%29'/%3E%3C/svg%3E"),
-  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='900'%3E%3Cfilter id='m' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004' numOctaves='2' seed='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .70  0 0 0 0 .55  0 0 0 0 .30  0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23m%29'/%3E%3C/svg%3E");
+  url("paper/n0.webp"),
+  url("paper/n1.webp"),
+  url("paper/n2.webp");
+ background-size: auto, auto, auto, auto, auto, 300px 300px, 600px 600px, 900px 900px;
  background-attachment: scroll, scroll, scroll, scroll, scroll, local, local, local; }
 .sheet svg { display: block; }
 .sheet .hnd { color: var(--ink); }
@@ -90,9 +91,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #ctl .tt[data-off] { opacity: 1; fill: #a9b7ca; fill-opacity: 1; stroke: none; stroke-opacity: 0; font-weight: inherit; }
 .pgnotes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .pgnote { position: absolute; left: 0; top: 0; transform-origin: 0 0; white-space: nowrap; text-align: center; line-height: 1.02; color: #c4210f; opacity: .9; mix-blend-mode: multiply; font-family: 'Nanum Pen Script', 'Gaegu', 'Segoe Print', cursive; }
+#pgHint { position: absolute; top: 0; right: 0; width: clamp(44px, 14vw, 64px); aspect-ratio: 1; z-index: 4; pointer-events: none; transition: opacity .15s; }
+/* 접힌 뒤 드러난 아래쪽 종이는 악보 용지 그대로(아무것도 덮지 않는다). 접힌 선 가까이만 어둡게 눌린다: 실제 페이지 넘김의 그림자와 같은 색 */
+#pgHint::before { content: ''; position: absolute; inset: 0; background: linear-gradient(45deg, rgba(30,16,4,0) 50%, rgba(30,16,4,.42) 50%, rgba(30,16,4,.18) 70%, rgba(30,16,4,0) 100%); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+/* 접혀 올라온 종이 뒷면: 접힌 선 가까이 어둡고 바깥으로 밝아지는, 실제 페이지 넘김의 뒷면과 같은 색 */
+#pgHint i { position: absolute; inset: 0; filter: drop-shadow(-3px 6px 6px rgba(30,16,4,.38)); }
+#pgHint i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(225deg, rgba(70,44,16,0) 0, rgba(70,44,16,0) 50%, rgba(70,44,16,.34) 50%, rgba(70,44,16,.12) 66%, rgba(70,44,16,0) 88%), rgb(238, 228, 206); clip-path: polygon(0 0, 100% 100%, 0 100%); }
+#pgFinger { position: fixed; z-index: 30; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; pointer-events: none; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.8); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 #pgCorner { position: absolute; top: 0; right: 0; width: 170px; height: 170px; z-index: 5; touch-action: none; cursor: grab; }
 .pgwrap.cn .pgfold, .pgwrap.cn .pgback { left: 0; right: auto; width: 100%; top: 0; bottom: 0; box-shadow: none; }
 .pgwrap.cn .pgflap { filter: drop-shadow(-3px 6px 9px rgba(30,16,4,.38)); }
+.sheet, #score { touch-action: manipulation; }
 .sheet.kn { box-shadow: inset 0 0 0 3px rgba(65, 203, 181, .75); }
 /* 악보 위 제목/템포가 곧 설정 버튼 */
 /* 눌러서 설정을 여는 글자: 푸른 잉크색 + 점선 밑줄 + 누르는 동안 형광펜 배경 */
@@ -334,7 +343,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <h1 class="sr-only">초견 트레이너</h1>
 <div class="app">
   <div class="stage">
-    <div class="ver" id="ver" aria-hidden="true">v1.18.10</div>
+    <div class="ver" id="ver" aria-hidden="true">v1.19</div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
     <div class="drawer" id="drawer" hidden>
@@ -366,7 +375,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612281919'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612282304'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -375,7 +384,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612281919"></script>
-<script src="app.js?v=202612281919"></script>
+<script src="engine.js?v=202612282304"></script>
+<script src="app.js?v=202612282304"></script>
 </body>
 </html>
