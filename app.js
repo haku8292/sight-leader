@@ -502,10 +502,26 @@
       const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const to = Math.max(0, pad + si * sysH - 70);
       const vt = sheet.scrollTop, vb = vt + sheet.clientHeight, st0 = pad + si * sysH;
-      if (st0 >= vt && st0 + sysH <= vb) return; // 지금 줄이 이미 화면에 다 보이면 악보를 움직이지 않는다 (재생을 눌렀다고 위로 밀려 올라가지 않게)
-      layout.scrollTo = { top: to, until: performance.now() + 900 }; // 부드럽게 올라가는 중에 손을 대면 브라우저가 그 자리에서 멈춰 버린다 → 아래에서 목표까지 마저 보낸다
-      sheet.scrollTo({ top: to, behavior: reduce ? 'auto' : 'smooth' });
+      const nSys = Math.ceil(SR.BARS / n), need = st0 + sysH * (si + 1 < nSys ? 2 : 1); // 지금 줄과 다음 줄이 함께 보이도록 한 줄 먼저 올린다
+      if (st0 >= vt && need <= vb) return; // 지금 줄이 이미 화면에 다 보이면 악보를 움직이지 않는다 (재생을 눌렀다고 위로 밀려 올라가지 않게)
+      layout.scrollTo = { top: to, until: performance.now() + 2400 }; // 부드럽게 올라가는 중에 손을 대면 브라우저가 그 자리에서 멈춰 버린다 → 아래에서 목표까지 마저 보낸다
+      slowScroll(sheet, to, reduce);
     }
+  }
+  // 줄이 바뀔 때 천천히 올라가는 스크롤 (등속, 약 2.2초)
+  let scrollRaf = 0;
+  document.addEventListener('touchstart', () => cancelAnimationFrame(scrollRaf), { passive: true }); // 손으로 잡으면 자동 스크롤은 멈춘다
+  function slowScroll(el, to, instant) {
+    cancelAnimationFrame(scrollRaf);
+    if (instant) { el.scrollTop = to; return; }
+    const from = el.scrollTop, dist = to - from, dur = 2200, t0 = performance.now();
+    if (Math.abs(dist) < 1) return;
+    const step = now => {
+      const p = Math.min(1, (now - t0) / dur), e = p; // 등속
+      el.scrollTop = from + dist * e;
+      if (p < 1) scrollRaf = requestAnimationFrame(step);
+    };
+    scrollRaf = requestAnimationFrame(step);
   }
 
   // ---------- 소리 ----------
@@ -860,12 +876,20 @@
     play.susT = setTimeout(() => { if (play.paused && audio.ctx) audio.ctx.suspend(); }, 50);
     const gb = play.gb;
     setStatus(gb < 0 ? '일시정지' : '일시정지 · ' + Math.min(SR.BARS, Math.floor(gb / play.N) + 1) + ' / ' + SR.BARS + ' 마디');
+    $('tdial').classList.remove('locked'); $('tbarw').classList.remove('locked'); // 일시정지 중에는 템포를 바꿀 수 있다
     setPlayButton(false);
   }
   function resumePlay() {
     if (!play.on || !play.paused) return;
     play.paused = false;
     clearTimeout(play.susT);
+    $('tdial').classList.add('locked'); $('tbarw').classList.add('locked');
+    const nb = 60 / state.bpm;
+    if (Math.abs(nb - play.beatSec) > 1e-9) { // 멈춰 있는 동안 템포를 바꿨다: 지금 박 위치에서 새 템포로 이어서 연주
+      const pos = Math.max(0, Math.floor((play.gb || 0) * 2) / 2); // 반 박 단위로 내림
+      play.beatSec = nb;
+      if (play.seekBar === null || play.seekBar === undefined) play.seekBar = pos / play.N; // 아래 '선택한 마디부터 다시 시작' 경로를 그대로 쓴다
+    }
     if (play.seekBar !== null && play.seekBar !== undefined) { // 선택한 마디부터 다시 시작
       const seekGb = play.seekBar * play.N;
       audio.master.disconnect(); // 이미 예약된 옛 소리는 끊는다
@@ -924,7 +948,7 @@
   const knock = { ok: false, lp: null, noise: 0, last: 0, count: 0, hitAt: -1e9, asked: false };
   (function () { // 재생 중 화면을 누르면 진행 중이던 부드러운 스크롤이 멈추는 것을 막는다: 누르는 동안 멈춘 만큼 목표 위치까지 마저 이동
     const sh = $('sheet'); if (!sh) return;
-    const fin = () => { const s = layout && layout.scrollTo; if (s && play.on && performance.now() < s.until + 600 && Math.abs(sh.scrollTop - s.top) > 2) sh.scrollTo({ top: s.top, behavior: 'smooth' }); };
+    const fin = () => { const s = layout && layout.scrollTo; if (s && play.on && performance.now() < s.until + 600 && Math.abs(sh.scrollTop - s.top) > 2) slowScroll(sh, s.top, false); };
     sh.addEventListener('pointerup', () => setTimeout(fin, 30), { passive: true });
     sh.addEventListener('touchend', () => setTimeout(fin, 30), { passive: true });
   })();
