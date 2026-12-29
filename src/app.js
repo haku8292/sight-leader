@@ -1927,7 +1927,7 @@
     }
     const tdSpacing = () => td.sp;
     // 진행 막대를 직접 움직이면 템포가 바로 바뀌고, 가장 가까운 빠르기말 카드가 정면으로 온다
-    tdSyncHook = () => { cancelAnimationFrame(td.raf); td.barMode = false; td.pos = td.target = nearestTempo(state.bpm); tdRender(true); };
+    tdSyncHook = () => { cancelAnimationFrame(td.raf); td.barMode = false; td.pos = td.target = nearestTempo(state.bpm); tdRender(false); }; // 곡이 템포를 정해서 휠이 따라 움직일 때는 휠 소리를 내지 않는다 (손으로 돌릴 때만 "톡")
     const tbw = $('tbarw');
     const posOf = v => { let i = 0; while (i < NT - 2 && v >= TEMPI[i + 1][1]) i++; return i + (v - TEMPI[i][1]) / (TEMPI[i + 1][1] - TEMPI[i][1]); };
     const barSet = e => {
