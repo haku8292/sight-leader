@@ -1076,6 +1076,10 @@
     gEl.setAttribute('id', 'redNotes'); gEl.setAttribute('style', 'color:#e5192b;opacity:.92;pointer-events:none');
     gEl.innerHTML = out; svg.appendChild(gEl);
   }
+  (function () { // 버전 글자 5번 연타(2초 안) → 실시간 채음 테스트 화면
+    const v = $('ver'); if (!v) return; let n = 0, t = 0;
+    v.addEventListener('click', e => { e.stopPropagation(); const now = Date.now(); n = now - t < 2000 ? n + 1 : 1; t = now; if (n >= 5) { n = 0; const go = () => window.SRLive && window.SRLive.open(); if (window.SRLive) go(); else { const s = document.createElement('script'); s.src = 'rec/live.js'; s.onload = go; document.head.appendChild(s); } } });
+  })();
   (function () { const b = $('recBtn'); if (b) b.addEventListener('click', e => { e.stopPropagation(); recToggle(); }); })();
 
   // ---------- 터치 조작 (센서는 쓰지 않는다) ----------
