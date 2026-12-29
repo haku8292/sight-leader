@@ -959,7 +959,11 @@
     cancelAnimationFrame(play.raf);
     $('tdial').classList.remove('locked'); $('tbarw').classList.remove('locked');
     setPlayButton(false);
-    setStatus(finished ? (live && live.on && live.total ? '끝 · 맞은 음 ' + live.hits.size + ' / ' + live.total + (live.dts.length ? ' · 평균 ' + (live.dts.reduce((s, v) => s + v, 0) / live.dts.length >= 0 ? '+' : '') + Math.round(live.dts.reduce((s, v) => s + v, 0) / live.dts.length) + 'ms' : '') : '끝. 새 악보로 이어서 연습해 보세요') : '준비됨 · ' + SR.BARS + '마디');
+    if (finished && live && live.on && live.total) {
+      const avg = live.dts.length ? live.dts.reduce((s, v) => s + v, 0) / live.dts.length : null;
+      liveToast('맞은 음 ' + live.hits.size + ' / ' + live.total + ' (' + Math.round(100 * live.hits.size / live.total) + '%)' + (avg === null ? '' : ' · 평균 ' + (avg >= 0 ? '+' : '') + Math.round(avg) + 'ms'), 9000);
+    }
+    setStatus(finished ? '끝. 새 악보로 이어서 연습해 보세요' : '준비됨 · ' + SR.BARS + '마디');
     setCursor(0, false); // 끝났을 때도 중간에 멈췄을 때도 첫 마디로 되돌린다
     layout.lastSys = -1;
     // 줄이 바뀔 때 올라가던 자동 스크롤이 아직 돌고 있으면 맨 위로 보내는 동작을 덮어써서 악보가 끝 줄에 남는다 → 먼저 멈춘다
@@ -1081,6 +1085,12 @@
 
   // ---------- 실시간 채점 (1단계): 악보가 요구하는 음이 들렸는지만 본다. 맞으면 그 음표가 굵은 파란색 ----------
   // 마이크는 '악보 채점 켜기'를 누를 때 열린다(버전 글자 5번 연타 → 테스트 화면). 재생 중에만 판정하고, 앱 피아노 소리는 꺼진다.
+  function liveToast(t, ms) { // 상태 줄이 없어서, 채점 안내와 결과는 화면 위에 잠깐 띄운다
+    let el = document.getElementById('ltoast');
+    if (!el) { el = document.createElement('div'); el.id = 'ltoast'; el.addEventListener('click', e => { e.stopPropagation(); el.classList.remove('show'); }); document.body.appendChild(el); }
+    el.textContent = t; el.classList.add('show'); clearTimeout(el._t);
+    if (ms) el._t = setTimeout(() => el.classList.remove('show'), ms);
+  }
   const LIVE_LAT = 0.15;  // 소리를 내고 분석 결과가 나오기까지의 지연(초). 파란 음표가 늦게/빨리 뜨면 이 값을 바꾼다
   const LIVE_EARLY = 0.3, LIVE_LATE = 0.5; // 박 위치 허용 오차(초): 미리 치는 쪽, 늦게 치는 쪽. 초견은 늦기 쉬워서 늦은 쪽을 넉넉히
   var live = { on: false, h: null, evs: [], hits: new Set(), total: 0, dts: [], blk: {} };
@@ -1102,7 +1112,7 @@
     }));
     live.evs.sort((x, y) => x.gb - y.gb); // 시간순(왼손·오른손이 섞여 있어도 아래 반복이 일찍 끊기지 않게)
   }
-  function liveBegin() { if (live.on) liveBuild(); }
+  function liveBegin() { const t = document.getElementById('ltoast'); if (t) t.classList.remove('show'); if (live.on) liveBuild(); }
   // 마이크 분석이 올 때마다: 지금 박 위치 근처에서 아직 못 맞춘 음을 하나씩 직접 확인한다. 새로 쳤다는(타격) 신호가 있어야 맞음.
   function liveFeed(stable, rms, info, api) {
     if (!play.on || play.paused || !audio.ctx || !api || !api.test) return;
@@ -1133,8 +1143,8 @@
       live.h = await window.SRLive.listen(liveFeed);
       live.on = true; liveBuild(); setVerTag();
       if (play.on) stopPlay(false);
-      setStatus('채점 켜짐 · 재생하면 맞은 음이 파랗게 표시돼요');
-    } catch (e) { live.on = false; setStatus('마이크를 못 켰어요 (' + (e && e.name) + ')'); }
+      liveToast('채점 켜짐 · 재생하고 치면 맞은 음이 파랗게 돼요', 4000);
+    } catch (e) { live.on = false; liveToast('마이크를 못 켰어요 (' + (e && e.name) + ')', 5000); }
   }
   function setVerTag() { const v = $('ver'); if (v) v.textContent = 'v' + (v.dataset.v || (v.dataset.v = v.textContent.replace(/^v/, '').split(' ')[0])) + (live.on ? ' · 채점' : ''); }
   (function () { // 버전 글자 5번 연타(2초 안) → 실시간 채음 테스트 화면
