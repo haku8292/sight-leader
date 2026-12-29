@@ -959,7 +959,7 @@
     cancelAnimationFrame(play.raf);
     $('tdial').classList.remove('locked'); $('tbarw').classList.remove('locked');
     setPlayButton(false);
-    setStatus(finished ? (live && live.on && live.total ? '끝 · 맞은 음 ' + live.hits.size + ' / ' + live.total : '끝. 새 악보로 이어서 연습해 보세요') : '준비됨 · ' + SR.BARS + '마디');
+    setStatus(finished ? (live && live.on && live.total ? '끝 · 맞은 음 ' + live.hits.size + ' / ' + live.total + (live.dts.length ? ' · 평균 ' + (live.dts.reduce((s, v) => s + v, 0) / live.dts.length >= 0 ? '+' : '') + Math.round(live.dts.reduce((s, v) => s + v, 0) / live.dts.length) + 'ms' : '') : '끝. 새 악보로 이어서 연습해 보세요') : '준비됨 · ' + SR.BARS + '마디');
     setCursor(0, false); // 끝났을 때도 중간에 멈췄을 때도 첫 마디로 되돌린다
     layout.lastSys = -1;
     // 줄이 바뀔 때 올라가던 자동 스크롤이 아직 돌고 있으면 맨 위로 보내는 동작을 덮어써서 악보가 끝 줄에 남는다 → 먼저 멈춘다
@@ -1082,15 +1082,14 @@
   // ---------- 실시간 채점 (1단계): 악보가 요구하는 음이 들렸는지만 본다. 맞으면 그 음표가 굵은 파란색 ----------
   // 마이크는 '악보 채점 켜기'를 누를 때 열린다(버전 글자 5번 연타 → 테스트 화면). 재생 중에만 판정하고, 앱 피아노 소리는 꺼진다.
   const LIVE_LAT = 0.15;  // 소리를 내고 분석 결과가 나오기까지의 지연(초). 파란 음표가 늦게/빨리 뜨면 이 값을 바꾼다
-  const LIVE_EARLY = 0.25, LIVE_LATE = 0.25; // 박 위치 허용 오차(초): 미리 치는 쪽, 늦게 치는 쪽(음 길이에 더해진다)
-  var live = { on: false, h: null, evs: [], hits: new Set(), total: 0 };
-  const hitEls = new Map();
+  const LIVE_EARLY = 0.3, LIVE_LATE = 0.5; // 박 위치 허용 오차(초): 미리 치는 쪽, 늦게 치는 쪽. 초견은 늦기 쉬워서 늦은 쪽을 넉넉히
+  var live = { on: false, h: null, evs: [], hits: new Set(), total: 0, dts: [], blk: {} };
   function applyHits() {
     if (!live || !live.hits || !live.hits.size) return;
     live.hits.forEach(k => { const el = document.querySelector('.nh[data-k="' + k + '"]'); if (el) el.classList.add('ok'); });
   }
   function liveBuild() {
-    live.evs = []; live.total = 0; live.hits.clear();
+    live.evs = []; live.total = 0; live.hits.clear(); live.dts = []; live.blk = {};
     document.querySelectorAll('.nh.ok').forEach(el => el.classList.remove('ok'));
     const p = state.piece, N = (p && p.beats) || 3; if (!p) return;
     p.bars.forEach((bar, bi) => ['rh', 'lh'].forEach(hand => {
@@ -1104,20 +1103,27 @@
     live.evs.sort((x, y) => x.gb - y.gb); // 시간순(왼손·오른손이 섞여 있어도 아래 반복이 일찍 끊기지 않게)
   }
   function liveBegin() { if (live.on) liveBuild(); }
-  function liveFeed(stable) { // 마이크 분석 결과가 올 때마다: 지금 시각의 박 위치 근처 음들 중 들린 음을 맞음으로 표시
-    if (!play.on || play.paused || !audio.ctx || !stable.length) return;
+  // 마이크 분석이 올 때마다: 지금 박 위치 근처에서 아직 못 맞춘 음을 하나씩 직접 확인한다. 새로 쳤다는(타격) 신호가 있어야 맞음.
+  function liveFeed(stable, rms, info, api) {
+    if (!play.on || play.paused || !audio.ctx || !api || !api.test) return;
     const bs = play.beatSec, onGb = (audio.ctx.currentTime - play.t0 - LIVE_LAT) / bs;
-    const eB = LIVE_EARLY / bs, lB = LIVE_LATE / bs;
+    const eB = LIVE_EARLY / bs, lB = LIVE_LATE / bs, near = [], want = new Set();
     for (let i = 0; i < live.evs.length; i++) {
       const e = live.evs[i];
       if (onGb < e.gb - eB) break;           // 아직 올 때가 아닌 음부터는 정렬되어 있어 볼 필요 없다
-      if (onGb > e.gb + Math.min(e.dur, 1.5 / bs) + lB) continue;
+      if (onGb > e.gb + lB) continue;
+      near.push(e); e.notes.forEach(n => want.add(n.midi));
+    }
+    const exempt = m => want.has(m); // 옥타브 아래 음도 악보에 있으면(양손 옥타브 등) 그 음의 배음 의심에서 뺀다
+    near.forEach(e => {
       e.notes.forEach(n => {
-        if (live.hits.has(n.key) || stable.indexOf(n.midi) < 0) return;
-        live.hits.add(n.key);
+        if (live.hits.has(n.key) || (live.blk[n.midi] || -1e9) > onGb) return; // 같은 음을 방금 맞췄으면 잠깐 막는다(한 번 친 소리가 연타 두 개를 채우지 않게)
+        const r = api.test(n.midi, exempt);
+        if (!r.ok || !r.onset) return;
+        live.hits.add(n.key); live.dts.push((onGb - e.gb) * bs * 1000); live.blk[n.midi] = onGb + 0.25 / bs;
         const el = document.querySelector('.nh[data-k="' + n.key + '"]'); if (el) el.classList.add('ok');
       });
-    }
+    });
   }
   async function liveScore(on) {
     if (on === live.on) return;

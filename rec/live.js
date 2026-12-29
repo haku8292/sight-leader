@@ -15,13 +15,36 @@
     const h = { on: true, sr: ctx.sampleRate, stop() { if (!h.on) return; h.on = false; try { stream.getTracks().forEach(t => t.stop()); ctx.close(); } catch (e) { /* 무시 */ } } };
     const sr = ctx.sampleRate, N = an.frequencyBinCount, hz = sr / an.fftSize;
     const db = new Float32Array(N), amp = new Float32Array(N), wav = new Float32Array(an.fftSize);
-    let cand = [], ms = 0;
+    let cand = [], ms = 0; const hist = {}, a1now = {};
     const peakAt = (f, w) => { const lo = Math.max(1, Math.floor(f * Math.pow(2, -w / 12) / hz)), hi = Math.min(N - 2, Math.ceil(f * Math.pow(2, w / 12) / hz)); let m = 0; for (let i = lo; i <= hi; i++) if (amp[i] > m) m = amp[i]; return m; };
+    // 악보가 요구하는 음 하나를 직접 확인한다: {ok: 기본음이 주변 잡음보다 확실히 튐, onset: 방금 새로 쳤음}
+    function noiseAround(f) {
+      const lo = Math.max(1, Math.floor(f * Math.pow(2, -3 / 12) / hz)), hi = Math.min(N - 2, Math.ceil(f * Math.pow(2, 3 / 12) / hz));
+      const cl = Math.floor(f * Math.pow(2, -0.6 / 12) / hz), ch = Math.ceil(f * Math.pow(2, 0.6 / 12) / hz), v = [];
+      for (let i = lo; i <= hi; i++) if (i < cl || i > ch) v.push(amp[i]);
+      if (!v.length) return 1e-9; v.sort((x, y) => x - y); return v[v.length >> 1] + 1e-9;
+    }
+    h.test = function (m, exempt) {
+      const f = 440 * Math.pow(2, (m - 69) / 12), a1 = a1now[m] || 0;
+      const p1 = a1 / noiseAround(f);
+      let ok = p1 >= 8;
+      // 아래에서 울리는 음의 2·3·4배음이 이 음처럼 보일 수 있다: 그 음이 더 세게 울리고 악보에도 없으면 제외
+      const AL = [[12, 1.0], [19, 1.5], [24, 2.0]];
+      for (let k = 0; ok && k < AL.length; k++) {
+        const lm = m - AL[k][0]; if (lm < 36 || (exempt && exempt(lm))) continue;
+        const lo = a1now[lm] || 0; if (lo >= AL[k][1] * a1 && lo / noiseAround(f / Math.pow(2, AL[k][0] / 12)) >= 3) ok = false;
+      }
+      const r = hist[m] || [], prev = r.slice(0, -1); let mn = Infinity; for (let i = Math.max(0, prev.length - 6); i < prev.length; i++) if (prev[i] < mn) mn = prev[i];
+      const onset = ok && (mn === Infinity || a1 >= 1.5 * mn);
+      return { ok, onset, p1 };
+    };
     function frame() {
       if (!h.on) return;
       const t0 = performance.now();
       an.getFloatTimeDomainData(wav); let e = 0; for (let i = 0; i < wav.length; i += 8) e += wav[i] * wav[i]; const rms = Math.sqrt(e / (wav.length / 8));
       an.getFloatFrequencyData(db); for (let i = 0; i < N; i++) amp[i] = Math.pow(10, db[i] / 20);
+      // 36~96 모든 음의 기본음 세기를 매 프레임 기록(최근 8프레임): 타격(갑자기 커짐) 감지에 쓴다
+      for (let m = 36; m <= 96; m++) { const f = 440 * Math.pow(2, (m - 69) / 12); if (f > sr / 2.4) break; const a = peakAt(f, .3); let r = hist[m]; if (!r) r = hist[m] = []; r.push(a); if (r.length > 8) r.shift(); a1now[m] = a; }
       const notes = [];
       if (rms > 0.004) {
         const sal = {};
@@ -45,7 +68,7 @@
       const stable = notes.filter(n => cand.indexOf(n) >= 0); // 2프레임 연속 잡힌 음만 인정(깜빡임 줄이기)
       cand = notes;
       ms = ms * 0.9 + (performance.now() - t0) * 0.1;
-      try { cb(stable, rms, { ms, sr, win: an.fftSize / sr * 1000 }); } catch (err) { /* 무시 */ }
+      try { cb(stable, rms, { ms, sr, win: an.fftSize / sr * 1000 }, h); } catch (err) { /* 무시 */ }
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
