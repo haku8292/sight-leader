@@ -117,7 +117,7 @@
   };
 
   // 한 손의 한 마디를 그린다. 쉼표, 점음표, 16분음표 보, 꼬리, 2도 화음을 지원한다.
-  function drawBarHand(events, spec, barX0, W, sigAlters, N, gl) {
+  function drawBarHand(events, spec, barX0, W, sigAlters, N, gl, tag) {
     const { b, mid, yOf } = spec;
     const accState = {};
     const stateOf = (li, oct) => { const k = li + ':' + oct; return k in accState ? accState[k] : sigAlters[li]; };
@@ -198,14 +198,14 @@
     });
 
     // 음표 머리, 점, 쉼표
-    info.forEach(it => {
+    info.forEach((it, ei) => {
       if (it.rest) { out += restGlyph(it, spec); return; }
       const hollow = it.ev.dur >= 2;
       const dotted = [3, 1.5, 0.75].includes(it.ev.dur);
       it.notes.forEach(o => {
         const y = yOf(o.pos);
         const nx = it.x + (it.shift.get(o) || 0);
-        out += noteHead(nx, y, hollow);
+        out += tag ? `<g class="nh" data-k="${tag}:${ei}:${it.ev.notes.indexOf(o.n)}">` + noteHead(nx, y, hollow) + '</g>' : noteHead(nx, y, hollow);
         if (dotted) {
           const dy = ((o.pos - b) % 2 === 0) ? -S / 2 : 0;
           out += `<circle cx="${f1(it.x + 11 + it.rightExtra)}" cy="${f1(y + dy)}" r="1.6" fill="currentColor"/>`;
@@ -421,7 +421,7 @@
               out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="20" font-weight="400" font-family="'Satisfy', 'Snell Roundhand', 'Segoe Script', 'Brush Script MT', cursive">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
             }
           }
-          out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1);
+          out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1, bi + ':' + hand);
           ott.reg[bi][hand].forEach(rg => { // 8va/8vb 기호: 이름표 + 점선 + 끝의 갈고리
             const O = OTT[hand], evs = ott.disp[bi][hand], below = O.dir < 0;
             let ext = Infinity;
@@ -468,6 +468,7 @@
     svg.setAttribute('height', totalH);
     svg.setAttribute('viewBox', `0 0 ${cw} ${totalH}`);
     svg.innerHTML = out;
+    if (typeof applyHits === 'function') applyHits();
     { // 빨간 진행 바는 svg 밖의 가벼운 div: 위치만 transform 으로 옮겨서 재생 중 악보를 다시 그리지 않는다
       let cd = document.getElementById('cursor');
       if (!cd) { cd = document.createElement('div'); cd.id = 'cursor'; svg.parentNode.appendChild(cd); }
@@ -475,6 +476,7 @@
       if (svgOff.cw !== cw || svgOff.ww !== window.innerWidth + 'x' + window.innerHeight) { svgOff = { cw, ww: window.innerWidth + 'x' + window.innerHeight, x: svg.offsetLeft, y: svg.offsetTop }; } // 위치는 폭이 바뀔 때만 읽는다 (페이지를 넘기는 중 강제 레이아웃 방지)
       layout.ox = svgOff.x; layout.oy = svgOff.y;
     }
+    drawRedNotes();
     sheet.classList.toggle('rh-off', !state.hands.rh);
     sheet.classList.toggle('lh-off', !state.hands.lh);
     setCursor(play.on ? play.gb : 0, false);
@@ -736,6 +738,32 @@
     o.connect(og); og.connect(audio.master);
     ns.start(t); ns.stop(t + 0.04); o.start(t); o.stop(t + 0.05);
   }
+
+  // ---- 설정 패널을 옆으로 넘길 때: 가죽을 손으로 스윽 미는 소리(합성). 오른쪽으로 넘기면 음이 올라가고, 왼쪽이면 내려간다
+  const lea = { noise: null, nctx: null };
+  function leatherSound(dir) {
+    try {
+      if (play.on) return;
+      if (!audio.ctx) ensureAudio();
+      const ctx = audio.ctx; if (!ctx || !audio.master) return;
+      const go = () => {
+        if (ctx.currentTime < 0.09) { setTimeout(go, 100); return; }
+        if (lea.nctx !== ctx) { const n = Math.floor(ctx.sampleRate * 0.6), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; lea.noise = b; lea.nctx = ctx; }
+        const t = ctx.currentTime + 0.005, att = 0.08, dur = 0.3, up = dir === 'R';
+        const s = ctx.createBufferSource(); s.buffer = lea.noise; s.loop = true;
+        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.7;
+        f.frequency.setValueAtTime(up ? 500 : 950, t); f.frequency.exponentialRampToValueAtTime(up ? 950 : 500, t + dur);
+        const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(0.5, t + att); e.gain.exponentialRampToValueAtTime(0.0001, t + att + dur);
+        const m = ctx.createGain(); m.gain.value = 0.825; // 가죽이 미끄러지며 살짝 울퉁불퉁한 마찰 느낌(38Hz 떨림)
+        const l = ctx.createOscillator(); l.type = 'triangle'; l.frequency.value = 38;
+        const ld = ctx.createGain(); ld.gain.value = 0.175; l.connect(ld); ld.connect(m.gain);
+        s.connect(f); f.connect(e); e.connect(m); m.connect(audio.master);
+        s.start(t); l.start(t); s.stop(t + att + dur + 0.05); l.stop(t + att + dur + 0.05);
+      };
+      if (ctx.state !== 'running') { ctx.resume().then(go).catch(() => { /* 무시 */ }); return; }
+      go();
+    } catch (e) { /* 소리 없이 */ }
+  }
   // 조작 전에 만들어져 잠긴 채 남은 소리 장치는 버리고, 조작이 있은 뒤에 새로 만든다 (조작 뒤에 만든 장치는 정상으로 켜진다)
   const userActive = () => !!(audio.act || (navigator.userActivation && navigator.userActivation.hasBeenActive));
   function reviveAudio() {
@@ -843,6 +871,8 @@
     play.clicks.forEach((b, i) => click(play.startAt + b * play.beatSec, i === 0));
     play.on = true;
     play.gb = 0; play.minGb = 0; play.seekBar = null;
+    liveBegin();
+    recBegin();
     layout.lastSys = -1;
     setDrawer(false); // 재생 중에는 악보만 보이게 설정을 닫는다
     $('tdial').classList.add('locked'); $('tbarw').classList.add('locked');
@@ -859,7 +889,7 @@
       const when = play.t0 + e.gb * play.beatSec;
       if (when > horizon) break;
       play.next++;
-      if (!state.hands[e.hand]) continue;
+      if (!state.hands[e.hand] || rec.on || (live && live.on)) continue; // 마이크 채점 중에는 앱 피아노 소리를 끈다 (마이크가 주워 가지 않게)
       const vel = e.midis.length > 1 ? 0.2 : 0.26;
       const dur = Math.max(0.12, e.dur * play.beatSec * 0.97);
       e.midis.forEach(m => playNote(m, Math.max(when, ctx.currentTime), dur, vel));
@@ -890,6 +920,7 @@
   function pausePlay() {
     if (!play.on || play.paused) return;
     play.paused = true;
+    recPause();
     // 먼저 소리를 0으로 줄인 뒤 시계를 멈춘다: 멈춘 오디오 장치 버퍼에 남은 소리가 나중에 "삑" 하고 새어 나오는 걸 막는다
     const t = audio.ctx.currentTime;
     audio.master.gain.cancelScheduledValues(t);
@@ -905,6 +936,7 @@
   function resumePlay() {
     if (!play.on || !play.paused) return;
     play.paused = false;
+    recAbort('이어서 재생하면 이번 녹음은 버려져요'); // 시계가 멈췄다 다시 가서 시간 맞추기가 어긋난다
     clearTimeout(play.susT);
     $('tdial').classList.add('locked'); $('tbarw').classList.add('locked');
     const nb = 60 / state.bpm;
@@ -948,10 +980,17 @@
       }
     }
     play.on = false;
+    recFinish();
     clearInterval(play.timer);
     cancelAnimationFrame(play.raf);
     $('tdial').classList.remove('locked'); $('tbarw').classList.remove('locked');
     setPlayButton(false);
+    if (finished && live && live.on && live.total) {
+      const avg = live.dts.length ? live.dts.reduce((s, v) => s + v, 0) / live.dts.length : null;
+      const hh = { rh: 0, lh: 0 }; live.hits.forEach(k => { hh[k.split(':')[1]]++; });
+      const part = (h, nm) => live.tot[h] ? nm + ' ' + hh[h] + '/' + live.tot[h] : '';
+      liveToast([part('rh', '오른손'), part('lh', '왼손')].filter(Boolean).join(' · ') + ' (' + Math.round(100 * live.hits.size / live.total) + '%)' + (avg === null ? '' : ' · 평균 ' + (avg >= 0 ? '+' : '') + Math.round(avg) + 'ms'), 9000);
+    }
     setStatus(finished ? '끝. 새 악보로 이어서 연습해 보세요' : '준비됨 · ' + SR.BARS + '마디');
     setCursor(0, false); // 끝났을 때도 중간에 멈췄을 때도 첫 마디로 되돌린다
     layout.lastSys = -1;
@@ -963,6 +1002,184 @@
   // 화면 아래 안내: 지금 할 수 있는 노크 동작
   function setPlayButton() { /* 재생 버튼이 없어졌다: 상태는 빨간 진행 바로 보인다 */ }
 
+
+  // ---------- 마이크 채점 (실험): 내가 친 음을 마이크로 듣고 악보에 빨간 음표로 표시 ----------
+  // 엔진: Basic Pitch(Spotify, Apache-2.0) + TensorFlow.js. rec/ 폴더의 파일을 처음 켤 때만 불러온다.
+  const REC_OFFSET_MS = 0; // 마이크 지연 보정(밀리초). 빨간 음표가 전체적으로 늦거나 빠르면 여기 값을 바꾼다
+  var rec = { on: false, active: false, handle: null, result: null, busy: false }; // var: 첫 렌더가 이 선언보다 먼저 일어나도 안전하게
+  const recSay = t => { const b = $('recBtn'); if (b) { b.dataset.msg = t || ''; b.classList.toggle('msg', !!t); } };
+  function recLoadScript() {
+    return new Promise((ok, no) => {
+      if (window.SRRec) return ok();
+      const s = document.createElement('script'); s.src = 'rec/rec.js'; s.onload = ok; s.onerror = () => no(new Error('rec.js')); document.head.appendChild(s);
+    });
+  }
+  async function recToggle() {
+    if (rec.busy) return;
+    if (rec.on) { rec.on = false; recAbort(''); $('recBtn').classList.remove('on'); recSay(''); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { recSay('이 브라우저는 마이크를 못 써요'); setTimeout(() => recSay(''), 2500); return; }
+    if (play.on) stopPlay(false);
+    rec.busy = true; recSay('마이크 허용 확인…');
+    try {
+      await recLoadScript();
+      await window.SRRec.permission();
+      rec.on = true; $('recBtn').classList.add('on'); recSay('엔진 불러오는 중…');
+      await window.SRRec.load(); // 0.9MB 모델 + TF.js: 미리 받아 둔다
+      recSay('');
+    } catch (e) {
+      rec.on = false; $('recBtn').classList.remove('on');
+      recSay(/denied|NotAllowed|Permission/i.test(String(e && (e.name + e.message))) ? '마이크 권한이 필요해요' : '불러오지 못했어요');
+      setTimeout(() => recSay(''), 3000);
+    }
+    rec.busy = false;
+  }
+  function recBegin() {
+    clearRed();
+    if (!rec.on || !window.SRRec) return;
+    // 카운트인 첫 박이 들리는 시각(performance.now 기준). 출력 지연을 더한다.
+    const ctx = audio.ctx, lat = (ctx.outputLatency || ctx.baseLatency || 0);
+    rec.clickPerf = performance.now() + (play.t0 - ctx.currentTime + lat) * 1000 + REC_OFFSET_MS;
+    rec.beatSec = play.beatSec; rec.N = play.N;
+    rec.active = true; rec.handle = null;
+    window.SRRec.start().then(h => { if (!rec.active) { try { h.stop(); } catch (e) { /* 무시 */ } return; } rec.handle = h; recSay('녹음 중'); },
+      () => { rec.active = false; recSay('마이크를 못 켰어요'); setTimeout(() => recSay(''), 2500); });
+  }
+  // 일시정지: 녹음은 그대로 두고 멈춘 지점만 적어 둔다. 곧바로 정지(더블 노크)하면 거기까지는 채점하고, 이어서 재생하면 버린다.
+  function recPause() { if (rec.active) { rec.paused = true; rec.pauseGb = play.gb; recSay('일시정지'); } }
+  function recAbort(msg) {
+    if (!rec.active) return;
+    rec.active = false; rec.paused = false;
+    if (rec.handle) { try { rec.handle.stop(); } catch (e) { /* 무시 */ } rec.handle = null; }
+    recSay(msg || ''); if (msg) setTimeout(() => recSay(''), 2500);
+  }
+  async function recFinish() {
+    if (!rec.active) return;
+    rec.active = false;
+    const cutGb = rec.paused ? rec.pauseGb + 0.3 : Infinity; rec.paused = false;
+    const h = rec.handle; rec.handle = null;
+    if (!h) { recSay(''); return; }
+    const r = h.stop();
+    if (r.pcm.length < r.rate * 1.5) { recSay(''); return; }
+    rec.busy = true; recSay('분석 중 0%');
+    try {
+      const notes = await window.SRRec.transcribe(r.pcm, r.rate, p => recSay('분석 중 ' + Math.round(p * 100) + '%'));
+      const tt = rec.clickPerf, bs = rec.beatSec;
+      rec.result = { notes: notes.map(n => ({ midi: n.midi, dur: n.dur, amp: n.amp, gb: ((r.t0 + n.t * 1000) - tt) / 1000 / bs })).filter(n => n.gb <= cutGb), N: rec.N };
+      drawRedNotes();
+      recSay(rec.result.notes.length + '개 음 인식');
+      setTimeout(() => { if (!rec.busy) recSay(''); }, 3500);
+    } catch (e) { recSay('분석에 실패했어요'); setTimeout(() => recSay(''), 3000); }
+    rec.busy = false;
+  }
+  function clearRed() { rec.result = null; const o = $('redNotes'); if (o) o.remove(); }
+  const REC_LET_PC = [0, 2, 4, 5, 7, 9, 11];
+  function recSpell(midi, sig) { // 소리 높이 → 오선 위치. 조표에 있는 음이면 그대로, 아니면 샤프조는 #, 플랫조는 b로 적는다
+    const pc = midi % 12;
+    for (let li = 0; li < 7; li++) {
+      const al = sig.alters[li], p = (((REC_LET_PC[li] + al) % 12) + 12) % 12;
+      if (p === pc) return { li, oct: Math.round((midi - (REC_LET_PC[li] + al)) / 12) - 1, alter: al, acc: false };
+    }
+    const T = sig.type === 'flat'
+      ? [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]]
+      : [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
+    const [li, al] = T[pc];
+    return { li, oct: Math.round((midi - (REC_LET_PC[li] + al)) / 12) - 1, alter: al, acc: true };
+  }
+  function drawRedNotes() {
+    const old = $('redNotes'); if (old) old.remove();
+    const R = rec && rec.result; if (!R || !layout || !state.piece) return;
+    const svg = $('score'), sig = state.piece.sig;
+    const { n, W, headerW, padX, sysH, top, gap, pad, N } = layout;
+    const total = SR.BARS * N;
+    let out = '';
+    R.notes.forEach(nt => {
+      if (nt.gb < -0.3 || nt.gb >= total + 0.3) return; // 카운트인이나 악보가 끝난 뒤의 소리는 그리지 않는다
+      const g = Math.max(0, Math.min(total - 0.01, nt.gb));
+      const bar = Math.floor(g / R.N), within = g - bar * R.N;
+      const si = Math.floor(bar / n), c = bar % n;
+      const x = xOfBeat(padX + headerW + c * W, W, within, N);
+      const y0 = pad + si * sysH;
+      const spec = nt.midi >= 60 ? staffSpec('treble', y0 + top) : staffSpec('bass', y0 + top + 40 + gap);
+      const sp = recSpell(nt.midi, sig), pos = sp.oct * 7 + sp.li, y = spec.yOf(pos), b = spec.b;
+      for (let p = b - 2; (((pos - b) % 2 + 2) % 2 === 0 ? p >= pos : p > pos); p -= 2) out += line(x - 9, spec.yOf(p), x + 9, spec.yOf(p), 1.2);
+      for (let p = b + 10; (((pos - b) % 2 + 2) % 2 === 0 ? p <= pos : p < pos); p += 2) out += line(x - 9, spec.yOf(p), x + 9, spec.yOf(p), 1.2);
+      if (sp.acc) out += accGlyph(sp.alter, x - 13, y);
+      out += noteHead(x, y, false);
+    });
+    const gEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    gEl.setAttribute('id', 'redNotes'); gEl.setAttribute('style', 'color:#e5192b;opacity:.92;pointer-events:none');
+    gEl.innerHTML = out; svg.appendChild(gEl);
+  }
+
+  // ---------- 실시간 채점 (1단계): 악보가 요구하는 음이 들렸는지만 본다. 맞으면 그 음표가 굵은 파란색 ----------
+  // 마이크는 '악보 채점 켜기'를 누를 때 열린다(버전 글자 5번 연타 → 테스트 화면). 재생 중에만 판정하고, 앱 피아노 소리는 꺼진다.
+  function liveToast(t, ms) { // 상태 줄이 없어서, 채점 안내와 결과는 화면 위에 잠깐 띄운다
+    let el = document.getElementById('ltoast');
+    if (!el) { el = document.createElement('div'); el.id = 'ltoast'; el.addEventListener('click', e => { e.stopPropagation(); el.classList.remove('show'); }); document.body.appendChild(el); }
+    el.textContent = t; el.classList.add('show'); clearTimeout(el._t);
+    if (ms) el._t = setTimeout(() => el.classList.remove('show'), ms);
+  }
+  const LIVE_LAT = 0.15;  // 소리를 내고 분석 결과가 나오기까지의 지연(초). 파란 음표가 늦게/빨리 뜨면 이 값을 바꾼다
+  const LIVE_EARLY = 0.3, LIVE_LATE = 0.5; // 박 위치 허용 오차(초): 미리 치는 쪽, 늦게 치는 쪽. 초견은 늦기 쉬워서 늦은 쪽을 넉넉히
+  var live = { on: false, h: null, evs: [], hits: new Set(), total: 0, dts: [], blk: {}, tot: { rh: 0, lh: 0 } };
+  function applyHits() {
+    if (!live || !live.hits || !live.hits.size) return;
+    live.hits.forEach(k => { const el = document.querySelector('.nh[data-k="' + k + '"]'); if (el) el.classList.add('ok'); });
+  }
+  function liveBuild() {
+    live.evs = []; live.total = 0; live.tot = { rh: 0, lh: 0 }; live.hits.clear(); live.dts = []; live.blk = {};
+    document.querySelectorAll('.nh.ok').forEach(el => el.classList.remove('ok'));
+    const p = state.piece, N = (p && p.beats) || 3; if (!p) return;
+    p.bars.forEach((bar, bi) => ['rh', 'lh'].forEach(hand => {
+      if (!state.hands[hand]) return;
+      bar[hand].forEach((e, ei) => {
+        if (!e.notes || !e.notes.length) return;
+        live.evs.push({ gb: bi * N + e.beat, dur: e.dur, notes: e.notes.map((n, ni) => ({ midi: n.midi, key: bi + ':' + hand + ':' + ei + ':' + ni })) });
+        live.total += e.notes.length; live.tot[hand] += e.notes.length;
+      });
+    }));
+    live.evs.sort((x, y) => x.gb - y.gb); // 시간순(왼손·오른손이 섞여 있어도 아래 반복이 일찍 끊기지 않게)
+  }
+  function liveBegin() { const t = document.getElementById('ltoast'); if (t) t.classList.remove('show'); if (live.on) liveBuild(); }
+  // 마이크 분석이 올 때마다: 지금 박 위치 근처에서 아직 못 맞춘 음을 하나씩 직접 확인한다. 새로 쳤다는(타격) 신호가 있어야 맞음.
+  function liveFeed(stable, rms, info, api) {
+    if (!play.on || play.paused || !audio.ctx || !api || !api.test) return;
+    const bs = play.beatSec, onGb = (audio.ctx.currentTime - play.t0 - LIVE_LAT) / bs;
+    const eB = LIVE_EARLY / bs, lB = LIVE_LATE / bs, near = [], want = new Set();
+    for (let i = 0; i < live.evs.length; i++) {
+      const e = live.evs[i];
+      if (onGb < e.gb - eB) break;           // 아직 올 때가 아닌 음부터는 정렬되어 있어 볼 필요 없다
+      if (onGb > e.gb + lB) continue;
+      near.push(e); e.notes.forEach(n => want.add(n.midi));
+    }
+    const exempt = m => want.has(m); // 옥타브 아래 음도 악보에 있으면(양손 옥타브 등) 그 음의 배음 의심에서 뺀다
+    near.forEach(e => {
+      e.notes.forEach(n => {
+        if (live.hits.has(n.key) || (live.blk[n.midi] || -1e9) > onGb) return; // 같은 음을 방금 맞췄으면 잠깐 막는다(한 번 친 소리가 연타 두 개를 채우지 않게)
+        const r = api.test(n.midi, exempt);
+        if (!r.ok || !r.onset) return;
+        live.hits.add(n.key); live.dts.push((onGb - e.gb) * bs * 1000); live.blk[n.midi] = onGb + 0.25 / bs;
+        const el = document.querySelector('.nh[data-k="' + n.key + '"]'); if (el) el.classList.add('ok');
+      });
+    });
+  }
+  async function liveScore(on) {
+    if (on === live.on) return;
+    if (!on) { live.on = false; if (live.h) { live.h.stop(); live.h = null; } setVerTag(); return; }
+    if (!window.SRLive) await new Promise(ok => { const s = document.createElement('script'); s.src = 'rec/live.js'; s.onload = ok; document.head.appendChild(s); });
+    try {
+      live.h = await window.SRLive.listen(liveFeed);
+      live.on = true; liveBuild(); setVerTag();
+      if (play.on) stopPlay(false);
+      liveToast('채점 켜짐 · 재생하고 치면 맞은 음이 파랗게 돼요', 4000);
+    } catch (e) { live.on = false; liveToast('마이크를 못 켰어요 (' + (e && e.name) + ')', 5000); }
+  }
+  function setVerTag() { const v = $('ver'); if (v) v.textContent = 'v' + (v.dataset.v || (v.dataset.v = v.textContent.replace(/^v/, '').split(' ')[0])) + (live.on ? ' · 채점' : ''); }
+  (function () { // 버전 글자 5번 연타(2초 안) → 실시간 채음 테스트 화면
+    const v = $('ver'); if (!v) return; let n = 0, t = 0;
+    v.addEventListener('click', e => { e.stopPropagation(); const now = Date.now(); n = now - t < 2000 ? n + 1 : 1; t = now; if (n >= 5) { n = 0; const go = () => window.SRLive && window.SRLive.open(); if (window.SRLive) go(); else { const s = document.createElement('script'); s.src = 'rec/live.js'; s.onload = go; document.head.appendChild(s); } } });
+  })();
+  (function () { const b = $('recBtn'); if (b) b.addEventListener('click', e => { e.stopPropagation(); recToggle(); }); })();
 
   // ---------- 터치 조작 (센서는 쓰지 않는다) ----------
   // 악보의 빈 곳을 톡 누른다. 멈춰 있으면 재생 / 재생 중이면 일시정지 / 일시정지 중이면 이어서 재생.
@@ -1611,6 +1828,7 @@
   }
   const kwFailed = {};
   function newPiece(fresh) {
+    clearRed();
     pending = false;
     if (state.level === 4 && state.style && !kwFailed[state.style] && !(window.SR_KEYWIN && window.SR_KEYWIN[state.style])) {
       setStatus('곡 자료 불러오는 중…');
@@ -1927,7 +2145,7 @@
     }
     const tdSpacing = () => td.sp;
     // 진행 막대를 직접 움직이면 템포가 바로 바뀌고, 가장 가까운 빠르기말 카드가 정면으로 온다
-    tdSyncHook = () => { cancelAnimationFrame(td.raf); td.barMode = false; td.pos = td.target = nearestTempo(state.bpm); tdRender(false); }; // 곡이 템포를 정해서 휠이 따라 움직일 때는 휠 소리를 내지 않는다 (손으로 돌릴 때만 "톡")
+    tdSyncHook = () => { cancelAnimationFrame(td.raf); td.barMode = false; td.pos = td.target = nearestTempo(state.bpm); tdRender(true); };
     const tbw = $('tbarw');
     const posOf = v => { let i = 0; while (i < NT - 2 && v >= TEMPI[i + 1][1]) i++; return i + (v - TEMPI[i][1]) / (TEMPI[i + 1][1] - TEMPI[i][1]); };
     const barSet = e => {
@@ -2024,6 +2242,7 @@
         out.style.cssText = `left:${cur.offsetLeft}px;top:${cur.offsetTop}px;width:${cur.offsetWidth}px;height:${cur.offsetHeight}px;`;
         dr.appendChild(out);
         const hk = { level: $('levels'), tempo: $('tdial') }[from]; if (hk && hk.__cancel) hk.__cancel(); // 쓸다가 건드린 다이얼 값을 되돌린다
+        leatherSound(dir);
         dr.classList.add('sliding'); dr.dataset.slide = dir === 'R' ? 'inL' : 'inR';
         setDrawer(true, to);
         // 끝난 뒤 'done'으로 둔다: 속성을 지우면 안쪽 줄 애니메이션이 다시 재생되어 위에서 떨어지는 효과가 나온다
@@ -2188,7 +2407,7 @@
     Promise.all(ready).then(show); setTimeout(show, 2500); // 너무 오래 걸리면 있는 대로 보여 준다
   }
 
-  window.SRApp = { state, render, toggleHand, newPiece };
+  window.SRApp = { state, render, toggleHand, newPiece, liveScore, liveScoreOn: () => !!(live && live.on), _leather: leatherSound, _liveFeed: liveFeed, _live: () => live, _clock: () => ({ t: audio.ctx ? audio.ctx.currentTime : 0, t0: play.t0, bs: play.beatSec, on: play.on }) };
   initIntro();
   init();
   // 첫 화면이 그려진 뒤에 피아노 음원을 받는다 (시작 속도를 위해)
