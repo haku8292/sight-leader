@@ -114,7 +114,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #pgHint { transform-origin: 100% 0; transition: opacity .15s, transform 1.6s cubic-bezier(.45,.05,.25,1); }
 #pgHint.off { transform: scale(0); transition: none; }
 /* 접힌 뒤 드러난 아래쪽 종이는 악보 용지 그대로(아무것도 덮지 않는다). 접힌 선 가까이만 어둡게 눌린다: 실제 페이지 넘김의 그림자와 같은 색 */
-#pgHint::before { content: ''; position: absolute; inset: 0; background: linear-gradient(45deg, rgba(30,16,4,0) 50%, rgba(30,16,4,.42) 50%, rgba(30,16,4,.18) 70%, rgba(30,16,4,0) 100%); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+/* 드러난 삼각형은 악보 용지(바탕·가장자리 음영)를 그대로 잘라 맨 위에 얹는다: 재생 중 위로 올라가는 악보가 이 자리에 비쳐 보이지 않게 */
+#pgHint::before { content: ''; position: absolute; inset: 0; background: linear-gradient(45deg, rgba(30,16,4,0) 50%, rgba(30,16,4,.42) 50%, rgba(30,16,4,.18) 70%, rgba(30,16,4,0) 100%), linear-gradient(270deg, rgba(90,60,25,.30) 0, rgba(90,60,25,.12) 14px, rgba(90,60,25,0) 46px), linear-gradient(180deg, rgba(100,70,30,.16) 0, rgba(100,70,30,0) 36px), var(--paper); clip-path: polygon(0 0, 100% 0, 100% 100%); }
 /* 접혀 올라온 종이 뒷면: 접힌 선 가까이 어둡고 바깥으로 밝아지는, 실제 페이지 넘김의 뒷면과 같은 색 */
 #pgHint i { position: absolute; inset: 0; filter: drop-shadow(-3px 6px 6px rgba(30,16,4,.38)); }
 #pgHint i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(225deg, rgba(70,44,16,0) 0, rgba(70,44,16,0) 50%, rgba(70,44,16,.34) 50%, rgba(70,44,16,.12) 66%, rgba(70,44,16,0) 88%), rgb(238, 228, 206); clip-path: polygon(0 0, 100% 100%, 0 100%); }
@@ -147,7 +148,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .in-flap { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; filter: drop-shadow(-3px 6px 9px rgba(30,16,4,.38)); }
 .in-back { position: absolute; inset: 0; background: linear-gradient(120deg, rgb(214,198,160), rgb(204,186,146) 55%, rgb(217,201,164)); }
 .in-shade { position: absolute; inset: 0; }
-#pgFinger { position: fixed; z-index: 30; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; pointer-events: none; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.8); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 #pgCorner { position: absolute; top: 0; right: 0; width: 170px; height: 170px; z-index: 5; touch-action: none; cursor: grab; }
 .pgwrap.cn .pgfold, .pgwrap.cn .pgback { left: 0; right: auto; width: 100%; top: 0; bottom: 0; box-shadow: none; }
 .pgwrap.cn .pgflap { filter: drop-shadow(-3px 6px 9px rgba(30,16,4,.38)); }
@@ -279,9 +279,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .krefl { position: absolute; left: calc(var(--kw) * .5); top: calc(var(--kw) * 1.9 - var(--kw) * .95); width: calc(var(--kw) * 7); height: calc(var(--kw) * .95); pointer-events: none; z-index: 0;
   -webkit-mask-image: linear-gradient(0deg, rgba(0,0,0,.95) 0%, rgba(0,0,0,.45) 45%, rgba(0,0,0,0) 100%); mask-image: linear-gradient(0deg, rgba(0,0,0,.95) 0%, rgba(0,0,0,.45) 45%, rgba(0,0,0,0) 100%); }
 .krefl i { position: absolute; bottom: 0; }
-.krefl .rw { width: var(--kw); height: 100%; background: linear-gradient(90deg, rgba(40,50,75,.0) 0, rgba(40,50,75,.20) 1px, rgba(40,50,75,.0) 3px, rgba(40,50,75,0) calc(100% - 3px), rgba(40,50,75,.12) 100%); }
+.krefl .rw { width: var(--kw); height: 100%; }
+/* 건반 사이 틈은 검은 건반이 없는 자리(미|파, 시|도)에서만 보인다 */
+.krefl .rw:nth-child(4), .krefl .rw:nth-child(1) { background: linear-gradient(90deg, rgba(40,50,75,.0) 0, rgba(40,50,75,.20) 1px, rgba(40,50,75,.0) 3px, rgba(40,50,75,0) calc(100% - 3px), rgba(40,50,75,.12) 100%); }
 .krefl .rb { width: calc(var(--kw) * .58); height: 62%; background: rgba(35,42,62,.11); border-radius: 0 0 3px 3px; transform: scaleY(-1); transform-origin: 50% 50%; bottom: 0; }
-.kbody[aria-checked="true"] .krefl .rw { background: linear-gradient(90deg, rgba(235,240,255,.0) 0, rgba(235,240,255,.05) 1px, rgba(235,240,255,.24) 3px, rgba(235,240,255,.24) calc(100% - 3px), rgba(235,240,255,.05) calc(100% - 1px), rgba(235,240,255,0) 100%); }
+.kbody[aria-checked="true"] .krefl .rw:nth-child(4), .kbody[aria-checked="true"] .krefl .rw:nth-child(1) { background: linear-gradient(90deg, rgba(235,240,255,.0) 0, rgba(235,240,255,.05) 1px, rgba(235,240,255,.24) 3px, rgba(235,240,255,.24) calc(100% - 3px), rgba(235,240,255,.05) calc(100% - 1px), rgba(235,240,255,0) 100%); }
 .kbody[aria-checked="true"] .krefl .rb { background: rgba(0,0,0,.55); }
 .kmode { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--kw) * 1.9 - 7px); display: flex; align-items: center; justify-content: center; font-size: clamp(13px, calc(var(--kw) * .3), 22px); font-weight: 800; letter-spacing: .1em; pointer-events: none; }
 .kbody[aria-checked="true"] .wk, .kbody[aria-checked="true"] .bk { text-transform: lowercase; }
@@ -433,7 +435,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.0.0</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.0.1</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -466,7 +468,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612290531'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612291230'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -475,7 +477,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612290531"></script>
-<script src="app.js?v=202612290531"></script>
+<script src="engine.js?v=202612291230"></script>
+<script src="app.js?v=202612291230"></script>
 </body>
 </html>

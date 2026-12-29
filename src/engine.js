@@ -23,9 +23,9 @@
 
   // 화면에 보이는 4단계. eng는 내부 생성 규칙 번호(1~6: 3/4 기본 패턴, 7: 작곡가 스타일).
   const LEVELS = [
-    { id: 1, name: 'Beginner', eng: 2, desc: '오른손 화음 + 한 음 / 왼손 화음' },
-    { id: 2, name: 'Reader', eng: 4, desc: '오른손 4분음표 선율 / 왼손 왈츠 반주' },
-    { id: 3, name: 'Player', eng: 6, desc: '오른손 8분음표 / 왼손 8분음표 분산화음' },
+    { id: 1, name: 'Beginner', eng: 2, desc: '3화음 + 단음, 바뀌는 리듬' },
+    { id: 2, name: 'Reader', eng: 4, desc: '4분음표 선율, 7화음 / 왼손 왈츠 반주' },
+    { id: 3, name: 'Player', eng: 6, desc: '8분음표, 재즈 화음 / 왼손 분산화음' },
     { id: 4, name: 'Virtuoso', eng: 7, desc: '각 작곡가의 코드진행 / 연주 테크닉 및 다양한 박자', special: true }
   ];
 
@@ -1618,6 +1618,237 @@
   }
 
 
+
+  // ======================================================================
+  // 가벼운 재즈 화성 + 리듬 변화 (Beginner·Reader·Player). Virtuoso는 쓰지 않는다.
+  // 코드진행의 도수(prog)는 그대로 두고, 마디마다 "재즈 화음" 표시(jz)를 따로 얹는다.
+  //   sd  : 다음 화음의 딸림7(세컨더리 도미넌트)     ii  : V 앞에 ii(m7)
+  //   bVII: 장조에서 IV 대신 ♭VII                    iv  : 장조에서 IV 대신 단3화음 iv(차용)
+  //   tt  : V 대신 ♭II7 (트라이톤 대리)  — Player만
+  // 같은 jz를 레벨마다 허용 범위만 달리해 그린다(Beginner는 3화음만, 7화음은 Reader부터).
+  // ======================================================================
+  const JZ_FREE = [1, 2, 5, 9, 10, 13];           // 종지 자리를 뺀 자유 마디
+  const JZ_SUBST_SKIP = [3, 6, 7, 11, 14, 15];    // IV 대체를 하지 않는 마디(종지 근처)
+  const JZ_ALLOW = { 2: ['sd', 'bVII', 'iv'], 4: ['sd', 'ii', 'bVII', 'iv'], 6: ['sd', 'ii', 'bVII', 'iv', 'tt'] };
+  const SEMIS = { maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6], maj7: [0, 4, 7, 11], dom7: [0, 4, 7, 10], min7: [0, 3, 7, 10], m7b5: [0, 3, 6, 10] };
+
+  function spellChord(root, q) {
+    return SEMIS[q].map((sm, k) => {
+      const li = mod(root.li + [0, 2, 4, 6][k], 7), pc = mod(pcOf(root) + sm, 12);
+      return { li, alter: mod(pc - LETTER_PC[li] + 6, 12) - 6 };
+    });
+  }
+  function rootName(n) {
+    return LETTERS[n.li] + (n.alter === 1 ? '♯' : n.alter === -1 ? '♭' : n.alter === 2 ? '𝄪' : n.alter === -2 ? '♭♭' : '');
+  }
+  function labelOf(tones) {
+    const r = tones[0], iv = k => mod(pcOf(tones[k]) - pcOf(r), 12);
+    const th = iv(1), fi = iv(2);
+    if (tones.length === 3) return rootName(r) + (th === 4 ? '' : fi === 6 ? 'dim' : 'm');
+    const sv = iv(3);
+    if (th === 4) return rootName(r) + (sv === 11 ? 'maj7' : '7');
+    return rootName(r) + (fi === 6 ? 'm7♭5' : 'm7');
+  }
+
+  function makeJazz(key, prog, rng) {
+    const major = key.mode === 'major', jz = new Array(BARS).fill(null);
+    const targets = major ? [1, 3, 4, 5] : [2, 3, 4, 5];
+    for (let i = BARS - 2; i >= 0; i--) {
+      if (jz[i + 1]) continue;
+      const opts = [], d = prog[i], nx = prog[i + 1];
+      if (JZ_FREE.includes(i)) {
+        if (targets.includes(nx) && d !== 4) opts.push('sd');
+        if (major && nx === 4 && d !== 1) opts.push('ii');
+      }
+      if (major && d === 3 && !JZ_SUBST_SKIP.includes(i)) { opts.push('bVII'); opts.push('iv'); }
+      if (d === 4 && nx === 0 && [3, 6, 11, 14].includes(i)) opts.push('tt');
+      if (!opts.length || rng() > (opts.length === 1 && opts[0] === 'tt' ? 0.3 : 0.65)) continue;
+      jz[i] = pick(opts, rng);
+    }
+    return jz;
+  }
+
+  // 마디의 화음 구성음: 3화음 또는 7화음 (재즈 화음 표시와 레벨에 따라)
+  function lightChord(key, deg, kind, nextDeg, level, rng) {
+    const sc = spellScale(key), tri = triad(key, deg);
+    const allow = JZ_ALLOW[level];
+    const tonic = { li: sc[0].li, alter: sc[0].alter };
+    const sevenOn = level >= 4;
+    let tones = null, dom = false;
+    const k = kind && allow.includes(kind) ? kind : null;
+    if (k === 'sd') {
+      const t = triad(key, nextDeg)[0];
+      const root = { li: mod(t.li + 4, 7), alter: mod(pcOf(t) + 7 - LETTER_PC[mod(t.li + 4, 7)] + 6, 12) - 6 };
+      tones = spellChord(root, sevenOn ? 'dom7' : 'maj'); dom = true;
+    } else if (k === 'ii') {
+      const root = { li: sc[1].li, alter: sc[1].alter };
+      tones = spellChord(root, 'min7');
+    } else if (k === 'bVII') {
+      const li = mod(tonic.li + 6, 7), root = { li, alter: mod(pcOf(tonic) - 2 - LETTER_PC[li] + 6, 12) - 6 };
+      tones = spellChord(root, level >= 6 && rng() < 0.5 ? 'dom7' : 'maj');
+    } else if (k === 'iv') {
+      const root = { li: sc[3].li, alter: sc[3].alter };
+      tones = spellChord(root, sevenOn ? 'min7' : 'min');
+    } else if (k === 'tt') {
+      const li = mod(tonic.li + 1, 7), root = { li, alter: mod(pcOf(tonic) + 1 - LETTER_PC[li] + 6, 12) - 6 };
+      tones = spellChord(root, 'dom7'); dom = true;
+    }
+    if (!tones) {
+      tones = tri.slice();
+      const wantSev = sevenOn && (deg === 4 || rng() < (level >= 6 ? 0.9 : 0.65));
+      if (wantSev) tones.push({ li: sc[(deg + 6) % 7].li, alter: sc[(deg + 6) % 7].alter });
+    }
+    // 겹임시표가 나오면 같은 소리의 쉬운 이름으로
+    return { tones, label: labelOf(tones), seventh: tones.length === 4, dom };
+  }
+
+  // 한 손의 위치: 근음은 직전 근음 가까이, 나머지는 위로 쌓는다
+  function lhParts(tones, state) {
+    const rootPc = pcOf(tones[0]);
+    let best = null;
+    const top = tones.length === 4 ? 53 : LH_ROOT_HI; // 7화음은 맨 위 음이 64를 넘지 않게
+    for (let m = LH_ROOT_LO; m <= top; m++) {
+      if (mod(m, 12) !== rootPc) continue;
+      if (best === null || Math.abs(m - state.lhRoot) < Math.abs(best - state.lhRoot)) best = m;
+    }
+    state.lhRoot = best;
+    const place = (n, below) => { let m = below + mod(pcOf(n) - below, 12); if (m === below) m += 12; return m; };
+    const root = makePitch(tones[0], best), third = makePitch(tones[1], place(tones[1], best));
+    const fifth = makePitch(tones[2], place(tones[2], third.midi));
+    const seventh = tones.length === 4 ? makePitch(tones[3], place(tones[3], fifth.midi)) : null;
+    return { root, third, fifth, seventh };
+  }
+
+  function weightedPick(list, avoid, rng) { // list: [id, w] — 직전 마디와 같은 패턴은 피한다
+    const c = list.filter(x => x[0] !== avoid).map(x => ({ id: x[0], w: x[1] }));
+    return pickWeighted(c, rng).id;
+  }
+
+  // Beginner: 오른손·왼손이 짝을 이룬 4가지 패턴 중 마디마다 무작위(직전과 같은 패턴은 피함)
+  //  1) 오: 3화음 2박 + 단음 1박 / 왼: 3화음 3박     2) 오: 3화음 3박 / 왼: 3화음 2박 + 단음 1박
+  //  3) 오: 단음 ×3 / 왼: 3화음 3박                  4) 오: 3화음 3박 / 왼: 단음 ×3
+  function beginnerBar(tones, rhChord, state, rng, prevPat) {
+    const ev = (beat, dur, notes) => ({ beat, dur, notes });
+    const pat = weightedPick([[1, 1], [2, 1], [3, 1], [4, 1]], prevPat, rng);
+    const p = lhParts(tones, state);
+    const lhVoice = () => { const v = chooseVoicing(closedVoicings(tones, LH_LO, LH_HI), state.lhChord, 52); state.lhChord = v; return v; };
+    let rh, lh;
+    if (pat === 1) { const m = makeMelody(rhChord, 1, rng); rh = [ev(0, 2, rhChord), ev(2, 1, [m[0]])]; lh = [ev(0, 3, lhVoice())]; }
+    else if (pat === 2) { rh = [ev(0, 3, rhChord)]; lh = [ev(0, 2, lhVoice()), ev(2, 1, [p.root])]; }
+    else if (pat === 3) { const m = makeMelody(rhChord, 3, rng); rh = m.map((x, i) => ev(i, 1, [x])); lh = [ev(0, 3, lhVoice())]; }
+    else { rh = [ev(0, 3, rhChord)]; const seq = rng() < 0.5 ? [p.root, p.third, p.fifth] : [p.root, p.fifth, p.third]; lh = seq.map((x, i) => ev(i, 1, [x])); }
+    return { pat, rh, lh };
+  }
+
+  function lightRH(level, chord, rng, prevPat) {
+    const ev = (beat, dur, notes) => ({ beat, dur, notes });
+    if (level === 2) {
+      const pat = weightedPick([['A', 1], ['B', 1]], null, rng); // 패턴1: 화음 2박 + 단음 / 패턴2: 단음 세 개
+      const m = makeMelody(chord, 3, rng);
+      const evs = ({
+        A: () => [ev(0, 2, chord), ev(2, 1, [m[0]])],
+        B: () => [ev(0, 1, [m[0]]), ev(1, 1, [m[1]]), ev(2, 1, [m[2]])]
+      })[pat]();
+      return { evs, pat };
+    }
+    if (level === 4) {
+      const pat = weightedPick([['A', 1], ['B', 1]], null, rng);
+      const m = makeMelody(chord, 2, rng);
+      const evs = ({
+        A: () => [ev(0, 1, chord), ev(1, 1, [m[0]]), ev(2, 1, [m[1]])],
+        B: () => [ev(0, 2, chord), ev(2, 1, [m[0]])]
+      })[pat]();
+      return { evs, pat };
+    }
+    // 레벨 6: 8분음표 섞기 + 점4분 리듬
+    const pat = 'E';
+    if (pat === 'DA' || pat === 'DB') {
+      const m = makeMelody(chord, 2, rng);
+      return { pat, evs: pat === 'DA'
+        ? [ev(0, 1.5, chord), ev(1.5, 0.5, [m[0]]), ev(2, 1, [m[1]])]
+        : [ev(0, 1, chord), ev(1, 1.5, [m[0]]), ev(2.5, 0.5, [m[1]])] };
+    }
+    const eighths = [false, false, false];
+    let n;
+    do { for (let b = 0; b < 3; b++) eighths[b] = rng() < 0.6; n = eighths.filter(Boolean).length; } while (n < 2);
+    let singles = 0;
+    eighths.forEach((e, b) => { singles += b === 0 ? (e ? 1 : 0) : (e ? 2 : 1); });
+    const mel = makeMelody(chord, singles, rng);
+    let mi = 0; const evs = [];
+    for (let b = 0; b < 3; b++) {
+      if (!eighths[b]) evs.push(ev(b, 1, b === 0 ? chord : [mel[mi++]]));
+      else { evs.push(ev(b, 0.5, b === 0 ? chord : [mel[mi++]])); evs.push(ev(b + 0.5, 0.5, [mel[mi++]])); }
+    }
+    return { pat: 'E', evs };
+  }
+
+  function lightLH(level, tones, state, rng, prevPat) {
+    const ev = (beat, dur, notes) => ({ beat, dur, notes });
+    if (level === 2) {
+      const pat = 'A'; // 왼손은 3화음 3박
+      if (pat === 'A') {
+        const v = chooseVoicing(closedVoicings(tones.slice(0, 3), LH_LO, LH_HI), state.lhChord, 52);
+        state.lhChord = v;
+        return { pat, evs: [ev(0, 3, v)] };
+      }
+      const p = lhParts(tones.slice(0, 3), state);
+      state.lhChord = null;
+      return { pat, evs: [ev(0, 1, [p.root]), ev(1, 2, [p.third, p.fifth])] };
+    }
+    const p = lhParts(tones, state), pair = p.seventh ? [p.third, p.seventh] : [p.third, p.fifth];
+    if (level === 4) {
+      const pat = 'A'; // 왈츠 반주
+      // 마지막 '짝'은 앞의 짝과 같지 않게: 같은 화음의 구성음으로 만든 두 음 중 앞의 짝과 가장 가까운 다른 짝
+      const alt = (() => {
+        const tn = [p.third, p.fifth].concat(p.seventh ? [p.seventh] : [], [makePitch(tones[0], p.root.midi + 12)]);
+        const pool = [];
+        tn.forEach(x => [-12, 0, 12].forEach(o => { const m = x.midi + o; if (m > p.root.midi + 2 && m <= LH_HI + 2) pool.push(makePitch(x, m)); }));
+        let best = null, bc = Infinity;
+        for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
+          const a = pool[i], b = pool[j];
+          if (a.midi === b.midi || pcOf(a) === pcOf(b) || Math.abs(a.midi - b.midi) > 9) continue;
+          const lo = a.midi < b.midi ? a : b, hi = a.midi < b.midi ? b : a;
+          if (lo.midi === pair[0].midi && hi.midi === pair[1].midi) continue;
+          const cost = Math.abs(lo.midi - pair[0].midi) + Math.abs(hi.midi - pair[1].midi) + (Math.abs(a.midi - b.midi) > 7 ? 3 : 0);
+          if (cost < bc) { bc = cost; best = [lo, hi]; }
+        }
+        return best || pair;
+      })();
+      return { pat, evs: pat === 'A' ? [ev(0, 1, [p.root]), ev(1, 1, pair), ev(2, 1, alt)]
+        : pat === 'B' ? [ev(0, 2, [p.root]), ev(2, 1, pair)]
+        : [ev(0, 1, [p.root]), ev(1, 2, pair)] };
+    }
+    const seq = p.seventh ? [p.root, p.third, p.fifth, p.seventh, p.fifth, p.third] : [p.root, p.third, p.fifth, p.third, p.fifth, p.third];
+    const pat = 'A';
+    if (pat === 'A') return { pat, evs: seq.map((x, i) => ev(i * 0.5, 0.5, [x])) };
+    if (pat === 'B') {
+      const up = p.seventh ? [p.third, p.fifth, p.seventh, p.fifth] : [p.third, p.fifth, p.third, p.fifth];
+      return { pat, evs: [ev(0, 1, [p.root])].concat(up.map((x, i) => ev(1 + i * 0.5, 0.5, [x]))) };
+    }
+    return { pat, evs: [ev(0, 1, [p.root]), ev(1, 1, pair), ev(2, 1, pair)] };
+  }
+
+  function generateLight(key, level, rng, givenProg) {
+    const gpd = Array.isArray(givenProg) ? givenProg : (givenProg && givenProg.degs);
+    const prog = gpd && gpd.length === BARS ? gpd.slice() : makeProgression(key.mode, rng, null);
+    const jz = givenProg && givenProg.jz && givenProg.jz.length === BARS ? givenProg.jz : makeJazz(key, prog, rng);
+    const state = { lhChord: null, lhRoot: 48 };
+    let prevRh = null, pr = null, pl = null;
+    const bars = prog.map((deg, bi) => {
+      const last = bi === BARS - 1;
+      const c = lightChord(key, deg, last ? null : jz[bi], prog[Math.min(bi + 1, BARS - 1)], level, rng);
+      const rhTones = c.tones.length === 4 ? c.tones.slice(1) : c.tones; // 7화음은 근음 없이 3-5-7 (근음은 왼손)
+      const rhChord = chooseVoicing(closedVoicings(rhTones, RH_LO, RH_HI), prevRh, 70);
+      prevRh = rhChord;
+      let r, l;
+      if (level === 2) { const b = beginnerBar(c.tones, rhChord, state, rng, pr); r = { pat: b.pat, evs: b.rh }; l = { evs: b.lh }; }
+      else { r = lightRH(level, rhChord, rng, pr); l = lightLH(level, c.tones, state, rng, pl); pl = l.pat; }
+      pr = r.pat;
+      return { deg, chord: c.label, rh: r.evs, lh: l.evs, jz: !last && jz[bi] && JZ_ALLOW[level].includes(jz[bi]) ? jz[bi] : null };
+    });
+    return { key, level, beats: 3, tsTop: 3, tsBot: 4, clicks: [0, 1, 2], sig: keySignature(key), bars, jz, light: true };
+  }
+
   // 겹올림표·겹내림표는 쓰지 않는다: 같은 소리의 가장 간단한 이름(F𝄪 → G)으로 바꿔 적는다.
   function respell(n) {
     if (Math.abs(n.alter) < 2) return n;
@@ -1636,8 +1867,9 @@
     const r = respell({ li, alter: a, midi: 60 + LETTER_PC[li] + a });
     return LETTERS[r.li] + (r.alter === 1 ? '♯' : r.alter === -1 ? '♭' : '');
   });
-  function generate(key, level, rng, styleId, givenProg) {
-    const p = generateRaw(key, level, rng, styleId, givenProg);
+  function generate(key, level, rng, styleId, givenProg, opts) {
+    const light = !!(opts && opts.light) && !styleId && JZ_ALLOW[level];
+    const p = light ? generateLight(normalizeKey(key), level, rng || Math.random, givenProg) : generateRaw(key, level, rng, styleId, givenProg);
     // 한 손이 동시에 누르는 음의 폭: 모든 작곡가 8도(12반음) 이내, 빌 에반스만 9도(14반음)까지
     const maxSpan = styleId === 'evans' ? 14 : 12;
     p.bars.forEach(b => {

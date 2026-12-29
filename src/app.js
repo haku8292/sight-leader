@@ -473,7 +473,7 @@
       if (!cd) { cd = document.createElement('div'); cd.id = 'cursor'; svg.parentNode.appendChild(cd); }
       cd.style.height = (40 + gap + 40 + 52) + 'px';
       if (svgOff.cw !== cw || svgOff.ww !== window.innerWidth + 'x' + window.innerHeight) { svgOff = { cw, ww: window.innerWidth + 'x' + window.innerHeight, x: svg.offsetLeft, y: svg.offsetTop }; } // 위치는 폭이 바뀔 때만 읽는다 (페이지를 넘기는 중 강제 레이아웃 방지)
-      layout.ox = svgOff.x; layout.oy = svgOff.y; goneN = 0;
+      layout.ox = svgOff.x; layout.oy = svgOff.y;
     }
     drawRedNotes();
     sheet.classList.toggle('rh-off', !state.hands.rh);
@@ -517,16 +517,9 @@
       slowScroll(sheet, to, reduce);
     }
   }
-  // 재생 중에는 화면 맨 위 띠(접힌 귀퉁이 쪽)에 걸려 보이는 지나간 줄을 숨긴다. 줄 단위로 클래스만 바꾸므로(2~3번뿐) 가볍다
-  let goneN = 0;
-  function topMask() {
-    const sv = $('score'), sh = $('sheet'); if (!sv || !sh || !layout) return;
-    const k = play.on ? Math.max(0, Math.floor((sh.scrollTop - (layout.oy || 0) + 96 - layout.pad) / layout.sysH)) : 0;
-    if (k === goneN) return; goneN = k;
-    sv.querySelectorAll('g.sys').forEach((g, i) => g.classList.toggle('gone', i < k));
-  }
+  // 알갱이(종이 질감)는 악보와 같이 올라가도록 스크롤에 맞춰 옮긴다
   { const sh0 = $('sheet'), gr = document.querySelector('.grain');
-    if (sh0) sh0.addEventListener('scroll', () => { if (gr) gr.style.transform = 'translateY(' + (-(sh0.scrollTop % 900)) + 'px)'; if (play.on) topMask(); }, { passive: true }); }
+    if (sh0) sh0.addEventListener('scroll', () => { if (gr) gr.style.transform = 'translateY(' + (-(sh0.scrollTop % 900)) + 'px)'; }, { passive: true }); }
   // 줄이 바뀔 때 천천히 올라가는 스크롤 (등속, 약 2.2초)
   let scrollRaf = 0;
   document.addEventListener('touchstart', () => cancelAnimationFrame(scrollRaf), { passive: true }); // 손으로 잡으면 자동 스크롤은 멈춘다
@@ -851,7 +844,6 @@
     play.clicks.forEach((b, i) => click(play.startAt + b * play.beatSec, i === 0));
     play.on = true;
     play.gb = 0; play.minGb = 0; play.seekBar = null;
-    topMask();
     recBegin();
     layout.lastSys = -1;
     setDrawer(false); // 재생 중에는 악보만 보이게 설정을 닫는다
@@ -960,7 +952,6 @@
       }
     }
     play.on = false;
-    topMask();
     recFinish();
     clearInterval(play.timer);
     cancelAnimationFrame(play.raf);
@@ -1122,7 +1113,7 @@
     const corner = mkEl('pgCorner');
     const hint = mkEl('pgHint'); hint.appendChild(document.createElement('i')); hint.classList.add('off'); // 설정창이 처음 닫힐 때까지 접힌 귀퉁이는 펴져(없는 상태로) 있다가, 그때 말려 올라온다
     window.__pgHintHook = () => { if (hint.classList.contains('off')) { hint.getBoundingClientRect(); hint.classList.remove('off'); } }; // 모서리가 살짝 들린 모양: 끌 수 있다는 표시
-    let t = null, demoRun = false;
+    let t = null;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     function mk(cls, parent) { const d = document.createElement('div'); d.className = cls; parent.appendChild(d); return d; }
     // ----- 대각선 접힘 (오른쪽 위 모서리) -----
@@ -1349,7 +1340,7 @@
       const page = t.page, s = t.saved, W = t.W, t0 = performance.now(), dur = done ? 240 : 420, cur = t;
       const fromP = { x: t.P.x, y: t.P.y };
       const toP = done ? { x: -2 * W, y: fromP.y * 0.5 } : { x: W - t.s0, y: t.s0 }; // 못 넘기면 처음의 접힌 귀퉁이 모양으로 천천히 돌아온다
-      t.anim = true; if (done && !demoRun) pageSound(); // 되돌아올 때는 소리를 내지 않는다
+      t.anim = true; if (done) pageSound(); // 되돌아올 때는 소리를 내지 않는다
       (function step(now) {
         const k = clamp((now - t0) / dur, 0, 1), e = done ? 1 - Math.pow(1 - k, 3) : 0.5 - 0.5 * Math.cos(Math.PI * k); // 돌아올 땐 출발·도착 모두 부드럽게
         cur.P = { x: fromP.x + (toP.x - fromP.x) * e, y: fromP.y + (toP.y - fromP.y) * e };
@@ -1397,36 +1388,6 @@
       el.addEventListener('pointercancel', up);
     }
     bind(corner, 'corner');
-    // 처음 한 번만: 모서리를 손가락으로 잡아 끌었다 놓는 모습을 보여 준다 (설정창이 닫히고 가만히 있을 때)
-    let touched = false;
-    document.addEventListener('pointerdown', e => { if (e.isTrusted) touched = true; }, { capture: true, passive: true });
-    function seenDemo() { try { return !!localStorage.getItem('sr_pgdemo'); } catch (_) { return !!window.__pgDemoDone; } }
-    function markDemo() { window.__pgDemoDone = true; try { localStorage.setItem('sr_pgdemo', '1'); } catch (_) { /* 저장이 안 되면 이번 접속에서만 한 번 */ } }
-    function runDemo() {
-      const r = corner.getBoundingClientRect(), W = sheet.clientWidth;
-      const x0 = r.right - 12, y0 = r.top + 12, dx = -W * 0.17, dy = W * 0.14, id = 77;
-      const fin = document.createElement('div'); fin.id = 'pgFinger'; document.body.appendChild(fin);
-      const ev = (type, x, y) => corner.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0 }));
-      const T = { down: 350, out: 900, hold: 450, back: 700 }, tot = T.down + T.out + T.hold + T.back, t0 = performance.now();
-      demoRun = true; let started = false, ended = false, lx = x0, ly = y0;
-      const end = (cancel) => { if (ended) return; ended = true; ev(cancel ? 'pointercancel' : 'pointerup', lx, ly); fin.remove(); setTimeout(() => { demoRun = false; }, 600); };
-      (function step(now) {
-        if (touched || play.on) return end(true);
-        const el = now - t0; let k;
-        if (el < T.down) k = 0; else if (el < T.down + T.out) k = (el - T.down) / T.out; else if (el < T.down + T.out + T.hold) k = 1; else k = 1 - (el - T.down - T.out - T.hold) / T.back;
-        k = clamp(k, 0, 1); const e = k * k * (3 - 2 * k);
-        lx = x0 + dx * e; ly = y0 + dy * e;
-        fin.style.left = lx + 'px'; fin.style.top = ly + 'px';
-        if (!started) { started = true; ev('pointerdown', lx, ly); } else if (el >= T.down) ev('pointermove', lx, ly);
-        if (el < tot) requestAnimationFrame(step); else end(false);
-      })(t0);
-    }
-    // 맨 처음 설정창을 닫는 순간에 한 번 보여 준다
-    window.__pgDemoHook = () => {
-      if (seenDemo()) return;
-      markDemo(); touched = false; // 창을 닫은 그 터치는 세지 않는다
-      setTimeout(() => { if (!t && !play.on && !touched) runDemo(); else { window.__pgDemoDone = false; try { localStorage.removeItem('sr_pgdemo'); } catch (_) { /* 무시 */ } } }, 2000);
-    };
   }
   // 센서가 없을 때: 악보의 빈 곳 톡이 노크를 대신한다
   function tapKnock() { touchCmd(); }
@@ -1438,6 +1399,7 @@
   let pending = false;
   // 새 곡이 필요한지는 '값이 실제로 바뀌었는가'로 정한다: 지난 곡을 만든 설정과 같아지면(되돌리면) 다시 만들지 않는다
   let genSig = '';
+  const recentSigs = []; // 최근 악보의 마디별 모양 (새 악보가 직전과 닮지 않게)
   const effStyle = () => (state.level === 4 ? state.style : null); // 작곡가는 Virtuoso에서만 쓴다
   const sigNow = () => JSON.stringify([state.key, state.level, effStyle()]);
   const markPending = () => { pending = sigNow() !== genSig; };
@@ -1565,7 +1527,6 @@
     if (open && !wasOpen) pausePlay();
     drawer.hidden = !open;
     if (!open && wasOpen && window.__pgHintHook) window.__pgHintHook();
-    if (!open && wasOpen && window.__pgDemoHook) window.__pgDemoHook();
     if (state.piece && state.piece.titleFull && state.piece.titleFull !== state.piece.titleParts) { layout && (layout.lastSys = -1); render(); } // 열릴 땐 작곡가 줄을 넣고, 닫힐 땐 뺀다
     $('score').classList.toggle('ctl-on', !!open);
     $('scrim').hidden = !open;
@@ -1776,8 +1737,21 @@
     const ks = JSON.stringify([state.key, sty]);
     const keep = !fresh && state.prog && state.progSig === ks;
     if (play.on) stopPlay(false);
-    state.piece = SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, sty, keep ? state.prog : null);
-    state.prog = { degs: state.piece.bars.map(b => b.deg), tpl: state.piece.tpl }; state.progSig = ks; genSig = sigNow();
+    // Beginner~Player: 재즈 화음·리듬 변화를 쓰는 가벼운 생성기. 새 악보는 최근 악보와 닮으면 다시 만든다 (Virtuoso는 기존 방식 그대로)
+    const light = state.level <= 3;
+    const make = () => SR.generate(state.key, SR.LEVELS[state.level - 1].eng, null, sty, keep ? state.prog : null, light ? { light: true } : null);
+    state.piece = make();
+    if (light && !keep) {
+      const sigOf = p => p.bars.map(b => b.deg + b.chord + '|' + b.rh.map(e => e.beat + ':' + e.dur + ':' + e.notes.map(n => n.midi).join('.')).join(','));
+      const sim = (a, b) => { let c = 0; for (let i = 0; i < a.length; i++) if (a[i] === b[i]) c++; return c / a.length; };
+      for (let tries = 0; tries < 12; tries++) {
+        const sg = sigOf(state.piece);
+        if (!recentSigs.some(r => sim(sg, r) > 0.25)) break;
+        state.piece = make();
+      }
+      recentSigs.push(sigOf(state.piece)); if (recentSigs.length > 5) recentSigs.shift();
+    }
+    state.prog = { degs: state.piece.bars.map(b => b.deg), tpl: state.piece.tpl, jz: state.piece.jz }; state.progSig = ks; genSig = sigNow();
     const lvName = (state.level === 4 && !state.style) ? SR.LEVELS[2].name : SR.LEVELS[state.level - 1].name; // 작곡가 없이 Virtuoso면 Player 수준
     const tRest = [{ t: lvName, p: 'level' }, { t: ' in ' }, { t: germanName(state.key), p: 'scale' }];
     const tComp = state.style ? [{ t: COMPOSER[state.style], p: 'style' }, { t: ' - ' }] : [];
@@ -2329,7 +2303,7 @@
     Promise.all(ready).then(show); setTimeout(show, 2500); // 너무 오래 걸리면 있는 대로 보여 준다
   }
 
-  window.SRApp = { state, render, toggleHand };
+  window.SRApp = { state, render, toggleHand, newPiece };
   initIntro();
   init();
   // 첫 화면이 그려진 뒤에 피아노 음원을 받는다 (시작 속도를 위해)
