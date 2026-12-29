@@ -28,6 +28,10 @@
       const f = 440 * Math.pow(2, (m - 69) / 12), a1 = a1now[m] || 0;
       const p1 = a1 / noiseAround(f);
       let ok = p1 >= 8;
+      if (ok) { // 진짜 피아노 음이면 기본음이 배음들보다 너무 약하지 않다: 건반 '툭' 소리나 위 음의 배음만 있는 경우를 거른다
+        let mh = 0; for (let k = 2; k <= 4; k++) { const fh = f * k; if (fh > sr / 2.2) break; const v = peakAt(fh, .3); if (v > mh) mh = v; }
+        if (a1 < 0.3 * mh) ok = false;
+      }
       // 아래에서 울리는 음의 2·3·4배음이 이 음처럼 보일 수 있다: 그 음이 더 세게 울리고 악보에도 없으면 제외
       const AL = [[12, 1.0], [19, 1.5], [24, 2.0]];
       for (let k = 0; ok && k < AL.length; k++) {

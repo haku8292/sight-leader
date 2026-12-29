@@ -961,7 +961,9 @@
     setPlayButton(false);
     if (finished && live && live.on && live.total) {
       const avg = live.dts.length ? live.dts.reduce((s, v) => s + v, 0) / live.dts.length : null;
-      liveToast('맞은 음 ' + live.hits.size + ' / ' + live.total + ' (' + Math.round(100 * live.hits.size / live.total) + '%)' + (avg === null ? '' : ' · 평균 ' + (avg >= 0 ? '+' : '') + Math.round(avg) + 'ms'), 9000);
+      const hh = { rh: 0, lh: 0 }; live.hits.forEach(k => { hh[k.split(':')[1]]++; });
+      const part = (h, nm) => live.tot[h] ? nm + ' ' + hh[h] + '/' + live.tot[h] : '';
+      liveToast([part('rh', '오른손'), part('lh', '왼손')].filter(Boolean).join(' · ') + ' (' + Math.round(100 * live.hits.size / live.total) + '%)' + (avg === null ? '' : ' · 평균 ' + (avg >= 0 ? '+' : '') + Math.round(avg) + 'ms'), 9000);
     }
     setStatus(finished ? '끝. 새 악보로 이어서 연습해 보세요' : '준비됨 · ' + SR.BARS + '마디');
     setCursor(0, false); // 끝났을 때도 중간에 멈췄을 때도 첫 마디로 되돌린다
@@ -1093,13 +1095,13 @@
   }
   const LIVE_LAT = 0.15;  // 소리를 내고 분석 결과가 나오기까지의 지연(초). 파란 음표가 늦게/빨리 뜨면 이 값을 바꾼다
   const LIVE_EARLY = 0.3, LIVE_LATE = 0.5; // 박 위치 허용 오차(초): 미리 치는 쪽, 늦게 치는 쪽. 초견은 늦기 쉬워서 늦은 쪽을 넉넉히
-  var live = { on: false, h: null, evs: [], hits: new Set(), total: 0, dts: [], blk: {} };
+  var live = { on: false, h: null, evs: [], hits: new Set(), total: 0, dts: [], blk: {}, tot: { rh: 0, lh: 0 } };
   function applyHits() {
     if (!live || !live.hits || !live.hits.size) return;
     live.hits.forEach(k => { const el = document.querySelector('.nh[data-k="' + k + '"]'); if (el) el.classList.add('ok'); });
   }
   function liveBuild() {
-    live.evs = []; live.total = 0; live.hits.clear(); live.dts = []; live.blk = {};
+    live.evs = []; live.total = 0; live.tot = { rh: 0, lh: 0 }; live.hits.clear(); live.dts = []; live.blk = {};
     document.querySelectorAll('.nh.ok').forEach(el => el.classList.remove('ok'));
     const p = state.piece, N = (p && p.beats) || 3; if (!p) return;
     p.bars.forEach((bar, bi) => ['rh', 'lh'].forEach(hand => {
@@ -1107,7 +1109,7 @@
       bar[hand].forEach((e, ei) => {
         if (!e.notes || !e.notes.length) return;
         live.evs.push({ gb: bi * N + e.beat, dur: e.dur, notes: e.notes.map((n, ni) => ({ midi: n.midi, key: bi + ':' + hand + ':' + ei + ':' + ni })) });
-        live.total += e.notes.length;
+        live.total += e.notes.length; live.tot[hand] += e.notes.length;
       });
     }));
     live.evs.sort((x, y) => x.gb - y.gb); // 시간순(왼손·오른손이 섞여 있어도 아래 반복이 일찍 끊기지 않게)
