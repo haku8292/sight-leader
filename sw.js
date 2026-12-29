@@ -10,7 +10,6 @@ function kind(url) {
     if (/\/samples\/[^/]+\.mp3$/.test(p)) return 'cache-first'; // 바뀌지 않는 소리 파일
     if (/\/(faces|evo|paper|intro)\/[^/]+\.webp$/.test(p)) return 'swr';
     if (/\/kw\/[^/]+\.js$/.test(p)) return 'swr';
-    if (/\/rec\/(tf\.min\.js|bp\.js|model\.json|group1-shard1of1\.bin)$/.test(p)) return 'cache-first'; // 마이크 채점 엔진(바뀌지 않음)
     return null;
   }
   if (url.hostname === 'fonts.gstatic.com') return 'cache-first';

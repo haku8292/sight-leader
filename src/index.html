@@ -19,12 +19,6 @@
 })();
 </script>
 <style>
-.ltoast, #ltoast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 14px); transform: translate(-50%, -8px); z-index: 9000; max-width: 88vw; padding: 10px 16px; border-radius: 14px; background: rgba(20, 16, 12, .94); color: #f3e9d8; font: 600 15px/1.35 -apple-system, system-ui, 'IBM Plex Sans KR', sans-serif; letter-spacing: .01em; box-shadow: 0 6px 22px rgba(0, 0, 0, .45); border: 1px solid #5a4630; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; text-align: center; }
-#ltoast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-.nh.ok ellipse { stroke: #1f6bff; stroke-width: 2.6; }
-.nh.ok ellipse:not([fill="none"]) { fill: #1f6bff; }
-/* 마이크 채점은 보류: 버튼만 숨긴다(기능 코드는 그대로 두었다. 다시 켜려면 아래 한 줄을 지운다) */
-.recbtn { display: none !important; }
 /* 레이아웃: 화면 전체가 악보. 설정은 왼쪽 위 피아노 아이콘으로 여닫는 서랍, 재생은 오른쪽 아래에 떠 있다. */
 :root {
   --bg: #17110c;
@@ -161,10 +155,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .sheet.kn { box-shadow: inset 0 0 0 3px rgba(238, 108, 46, .75); }
 /* 악보 위 제목/템포가 곧 설정 버튼 */
 /* 눌러서 설정을 여는 글자: 푸른 잉크색 + 점선 밑줄 + 누르는 동안 형광펜 배경 */
-.recbtn { position: absolute; left: 10px; bottom: 8px; z-index: 3; display: flex; align-items: center; gap: 6px; height: 34px; min-width: 34px; padding: 0 8px; border-radius: 17px; border: 1px solid rgba(23,18,13,.28); background: rgba(255,250,240,.78); color: #17120d; opacity: .62; justify-content: center; }
-.recbtn.on { opacity: 1; background: #e5192b; color: #fff; border-color: #b30f1e; }
-.recbtn.msg::after { content: attr(data-msg); font: 600 12px/1 system-ui, sans-serif; white-space: nowrap; }
-.ver { position: absolute; right: 0; bottom: 0; padding: 14px 10px 6px 24px; z-index: 5; pointer-events: auto; font: 600 10px/1 ui-monospace, Menlo, monospace; color: #17120d; opacity: .42; letter-spacing: .02em; }
+.ver { position: absolute; right: 10px; bottom: 6px; z-index: 2; font: 600 10px/1 ui-monospace, Menlo, monospace; color: #17120d; opacity: .42; pointer-events: none; letter-spacing: .02em; }
 .sheet { --tap-ink: #17120d; }
 :is(.sheet, #ctl) .tt { cursor: pointer; fill: var(--tap-ink); font-weight: 600; stroke: var(--tap-ink); stroke-width: .15px; stroke-linejoin: round; }
 /* 설정 모드(#ctl)의 글자는 예전 굵기·크기 그대로 */
@@ -440,8 +431,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <h1 class="sr-only">초견 트레이너</h1>
 <div class="app">
   <div class="stage">
-    <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.1.5</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.2.0</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -474,7 +464,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612291540'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612292115'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -483,7 +473,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612291540"></script>
-<script src="app.js?v=202612291540"></script>
+<script src="engine.js?v=202612292115"></script>
+<script src="app.js?v=202612292115"></script>
 </body>
 </html>
