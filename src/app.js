@@ -739,29 +739,32 @@
     ns.start(t); ns.stop(t + 0.04); o.start(t); o.stop(t + 0.05);
   }
 
-  // ---- 설정 패널을 옆으로 넘길 때: 가죽을 손으로 스윽 미는 소리(합성). 오른쪽으로 넘기면 음이 올라가고, 왼쪽이면 내려간다
-  const lea = { noise: null, nctx: null };
+  // ---- 설정 패널을 옆으로 넘길 때: 카드가 짧게 스치는 가벼운 소리(합성). 오른쪽으로 넘기면 음이 올라가고, 왼쪽이면 내려간다
+  const lea = { noise: null, nctx: null, pend: null };
   function leatherSound(dir) {
     try {
       if (play.on) return;
-      if (!audio.ctx) ensureAudio();
-      const ctx = audio.ctx; if (!ctx || !audio.master) return;
-      const go = () => {
-        if (ctx.currentTime < 0.09) { setTimeout(go, 100); return; }
-        if (lea.nctx !== ctx) { const n = Math.floor(ctx.sampleRate * 0.6), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; lea.noise = b; lea.nctx = ctx; }
-        const t = ctx.currentTime + 0.005, att = 0.08, dur = 0.3, up = dir === 'R';
-        const s = ctx.createBufferSource(); s.buffer = lea.noise; s.loop = true;
-        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.7;
-        f.frequency.setValueAtTime(up ? 500 : 950, t); f.frequency.exponentialRampToValueAtTime(up ? 950 : 500, t + dur);
-        const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(0.5, t + att); e.gain.exponentialRampToValueAtTime(0.0001, t + att + dur);
-        const m = ctx.createGain(); m.gain.value = 0.825; // 가죽이 미끄러지며 살짝 울퉁불퉁한 마찰 느낌(38Hz 떨림)
-        const l = ctx.createOscillator(); l.type = 'triangle'; l.frequency.value = 38;
-        const ld = ctx.createGain(); ld.gain.value = 0.175; l.connect(ld); ld.connect(m.gain);
-        s.connect(f); f.connect(e); e.connect(m); m.connect(audio.master);
-        s.start(t); l.start(t); s.stop(t + att + dur + 0.05); l.stop(t + att + dur + 0.05);
-      };
-      if (ctx.state !== 'running') { ctx.resume().then(go).catch(() => { /* 무시 */ }); return; }
-      go();
+      const ctx = audio.ctx;
+      // 소리 장치가 아직 없거나 잠겨 있으면(첫 조작 전) 놓친 소리를 기억해 두고, 손가락을 뗄 때/켜지는 즉시 한 번 낸다
+      if (!ctx || !audio.master) { lea.pend = { dir, t: performance.now() }; return; }
+      if (ctx.state !== 'running') {
+        lea.pend = { dir, t: performance.now() };
+        if (ctx.state === 'suspended') ctx.resume().then(() => { const p = lea.pend; if (p && performance.now() - p.t < 1500) { lea.pend = null; leatherSound(p.dir); } }).catch(() => { /* 무시 */ });
+        return;
+      }
+      lea.pend = null;
+      if (ctx.currentTime < 0.09) { setTimeout(() => leatherSound(dir), 100); return; } // 막 켜진 소리는 볼륨이 올라가는 중
+      if (lea.nctx !== ctx) { const n = Math.floor(ctx.sampleRate * 0.6), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let k = 0; k < n; k++) d[k] = Math.random() * 2 - 1; lea.noise = b; lea.nctx = ctx; }
+      const t = ctx.currentTime + 0.005, att = 0.012, dur = 0.07, up = dir === 'R';
+      const s = ctx.createBufferSource(); s.buffer = lea.noise; s.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
+      f.frequency.setValueAtTime(up ? 1800 : 3200, t); f.frequency.exponentialRampToValueAtTime(up ? 3200 : 1800, t + dur);
+      const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(0.28, t + att); e.gain.exponentialRampToValueAtTime(0.0001, t + att + dur);
+      const m = ctx.createGain(); m.gain.value = 0.75; // 카드 모서리가 드르륵 스치는 결(80Hz 톱니 떨림)
+      const l = ctx.createOscillator(); l.type = 'sawtooth'; l.frequency.value = 80;
+      const ld = ctx.createGain(); ld.gain.value = 0.25; l.connect(ld); ld.connect(m.gain);
+      s.connect(f); f.connect(e); e.connect(m); m.connect(audio.master);
+      s.start(t); l.start(t); s.stop(t + att + dur + 0.05); l.stop(t + att + dur + 0.05);
     } catch (e) { /* 소리 없이 */ }
   }
   // 조작 전에 만들어져 잠긴 채 남은 소리 장치는 버리고, 조작이 있은 뒤에 새로 만든다 (조작 뒤에 만든 장치는 정상으로 켜진다)
@@ -784,10 +787,24 @@
   const onRelease = () => {
     try { reviveAudio(); } catch (e) { return; }
     const c = audio.ctx; if (!c) return;
-    const go = () => { if (tk.pend && performance.now() - tk.pend < 900) { tk.pend = 0; tickSound('lp'); } };
+    const go = () => {
+      if (tk.pend && performance.now() - tk.pend < 900) { tk.pend = 0; tickSound('lp'); }
+      const p = lea.pend; if (p && performance.now() - p.t < 1500) { lea.pend = null; leatherSound(p.dir); }
+    };
     if (c.state === 'running') go(); else { try { c.resume().then(() => setTimeout(go, 0)).catch(() => { /* 무시 */ }); } catch (e) { /* 무시 */ } }
   };
   document.addEventListener('pointerup', onRelease, { capture: true, passive: true });
+  // 손가락을 대는 순간에도 소리를 켜 본다(일부 기기는 이것만으로도 풀린다. 안 풀리면 아무 일 없음)
+  document.addEventListener('touchstart', () => { try { if (!audio.ctx) ensureAudio(); const c = audio.ctx; if (c && c.state === 'suspended') c.resume().catch(() => { /* 무시 */ }); } catch (e) { /* 무시 */ } }, { capture: true, passive: true });
+  // 쓸어 넘기다 손가락을 뗄 때도 소리를 켜 본다(맨 처음 조작이 '쓸기'뿐이면 위의 탭 감지로는 소리가 안 켜진다). 그때 놓친 가죽·카드 소리는 여기서 낸다
+  document.addEventListener('touchend', () => {
+    try {
+      if (!audio.ctx) ensureAudio();
+      const c = audio.ctx; if (!c) return;
+      const fire = () => { const p = lea.pend; if (p && performance.now() - p.t < 1500) { lea.pend = null; leatherSound(p.dir); } };
+      if (c.state === 'running') fire(); else c.resume().then(fire).catch(() => { /* 무시 */ });
+    } catch (e) { /* 무시 */ }
+  }, { capture: true, passive: true });
   document.addEventListener('touchend', onRelease, { capture: true, passive: true });
   document.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
   // 페이지 넘길 때 소리는 작곡가 커버플로우에서 사진을 옮길 때의 소리와 같다
@@ -1586,13 +1603,16 @@
     if (dr.clientWidth !== drawerFixW) {
       const keep = dr.dataset.open, maxH0 = dr.style.maxHeight;
       dr.style.maxHeight = 'none'; dr.style.removeProperty('--ph');
+      // 설정창이 처음 뜨는 애니메이션 중엔 창이 0.82배로 작게 보여서 getBoundingClientRect 높이가 줄어든다 → 그 비율로 되돌려 실제 높이를 잰다
+      const zr = dr.offsetWidth ? dr.getBoundingClientRect().width / dr.offsetWidth : 1, zf = zr > 0.2 && zr < 5 ? zr : 1;
+      const hOf = el => el.getBoundingClientRect().height / zf;
       const ps = $('drawer').querySelector('.p-scale'); ps.style.setProperty('--kx', '0px');
       const sd = $('styleDesc'), ld = $('lvDesc'), sdT = sd.textContent, ldT = ld.textContent;
       const levelDescs = SR.LEVELS.map(L => L.desc).concat('Virtuoso는 위에서 작곡가를 고르면 그 스타일로 만들어져요 (지금은 Player 수준)');
       // 설명 글 자리는 가장 긴 설명 기준으로 고정(설명이 짧아도 아래 여백이 변하지 않게)
       const descMax = (panel, el, texts) => {
         dr.dataset.open = panel; el.style.minHeight = ''; let m = 0;
-        texts.forEach(t => { el.textContent = t; m = Math.max(m, el.getBoundingClientRect().height); });
+        texts.forEach(t => { el.textContent = t; m = Math.max(m, hOf(el)); });
         el.style.minHeight = Math.ceil(m) + 'px';
       };
       descMax('style', sd, Object.values(SD)); descMax('level', ld, levelDescs);
@@ -1600,7 +1620,7 @@
       const nat = {}; let H = 0;
       ['style', 'level', 'scale', 'tempo'].forEach(k => {
         dr.dataset.open = k;
-        nat[k] = Math.ceil(dr.querySelector('.p-' + k).getBoundingClientRect().height);
+        nat[k] = Math.ceil(hOf(dr.querySelector('.p-' + k)) - 0.01);
         H = Math.max(H, nat[k]);
       });
       dr.style.setProperty('--ph', H + 'px');
