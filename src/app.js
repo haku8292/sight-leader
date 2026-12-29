@@ -117,7 +117,7 @@
   };
 
   // 한 손의 한 마디를 그린다. 쉼표, 점음표, 16분음표 보, 꼬리, 2도 화음을 지원한다.
-  function drawBarHand(events, spec, barX0, W, sigAlters, N, gl) {
+  function drawBarHand(events, spec, barX0, W, sigAlters, N, gl, tag) {
     const { b, mid, yOf } = spec;
     const accState = {};
     const stateOf = (li, oct) => { const k = li + ':' + oct; return k in accState ? accState[k] : sigAlters[li]; };
@@ -198,14 +198,14 @@
     });
 
     // 음표 머리, 점, 쉼표
-    info.forEach(it => {
+    info.forEach((it, ei) => {
       if (it.rest) { out += restGlyph(it, spec); return; }
       const hollow = it.ev.dur >= 2;
       const dotted = [3, 1.5, 0.75].includes(it.ev.dur);
       it.notes.forEach(o => {
         const y = yOf(o.pos);
         const nx = it.x + (it.shift.get(o) || 0);
-        out += noteHead(nx, y, hollow);
+        out += tag ? `<g class="nh" data-k="${tag}:${ei}:${it.ev.notes.indexOf(o.n)}">` + noteHead(nx, y, hollow) + '</g>' : noteHead(nx, y, hollow);
         if (dotted) {
           const dy = ((o.pos - b) % 2 === 0) ? -S / 2 : 0;
           out += `<circle cx="${f1(it.x + 11 + it.rightExtra)}" cy="${f1(y + dy)}" r="1.6" fill="currentColor"/>`;
@@ -421,7 +421,7 @@
               out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="20" font-weight="400" font-family="'Satisfy', 'Snell Roundhand', 'Segoe Script', 'Brush Script MT', cursive">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
             }
           }
-          out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1);
+          out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1, bi + ':' + hand);
           ott.reg[bi][hand].forEach(rg => { // 8va/8vb 기호: 이름표 + 점선 + 끝의 갈고리
             const O = OTT[hand], evs = ott.disp[bi][hand], below = O.dir < 0;
             let ext = Infinity;
@@ -468,6 +468,7 @@
     svg.setAttribute('height', totalH);
     svg.setAttribute('viewBox', `0 0 ${cw} ${totalH}`);
     svg.innerHTML = out;
+    if (typeof applyHits === 'function') applyHits();
     { // 빨간 진행 바는 svg 밖의 가벼운 div: 위치만 transform 으로 옮겨서 재생 중 악보를 다시 그리지 않는다
       let cd = document.getElementById('cursor');
       if (!cd) { cd = document.createElement('div'); cd.id = 'cursor'; svg.parentNode.appendChild(cd); }
@@ -844,6 +845,7 @@
     play.clicks.forEach((b, i) => click(play.startAt + b * play.beatSec, i === 0));
     play.on = true;
     play.gb = 0; play.minGb = 0; play.seekBar = null;
+    liveBegin();
     recBegin();
     layout.lastSys = -1;
     setDrawer(false); // 재생 중에는 악보만 보이게 설정을 닫는다
@@ -861,7 +863,7 @@
       const when = play.t0 + e.gb * play.beatSec;
       if (when > horizon) break;
       play.next++;
-      if (!state.hands[e.hand] || rec.on) continue; // 마이크 채점 중에는 앱 피아노 소리를 끈다 (마이크가 주워 가지 않게)
+      if (!state.hands[e.hand] || rec.on || (live && live.on)) continue; // 마이크 채점 중에는 앱 피아노 소리를 끈다 (마이크가 주워 가지 않게)
       const vel = e.midis.length > 1 ? 0.2 : 0.26;
       const dur = Math.max(0.12, e.dur * play.beatSec * 0.97);
       e.midis.forEach(m => playNote(m, Math.max(when, ctx.currentTime), dur, vel));
@@ -957,7 +959,7 @@
     cancelAnimationFrame(play.raf);
     $('tdial').classList.remove('locked'); $('tbarw').classList.remove('locked');
     setPlayButton(false);
-    setStatus(finished ? '끝. 새 악보로 이어서 연습해 보세요' : '준비됨 · ' + SR.BARS + '마디');
+    setStatus(finished ? (live && live.on && live.total ? '끝 · 맞은 음 ' + live.hits.size + ' / ' + live.total : '끝. 새 악보로 이어서 연습해 보세요') : '준비됨 · ' + SR.BARS + '마디');
     setCursor(0, false); // 끝났을 때도 중간에 멈췄을 때도 첫 마디로 되돌린다
     layout.lastSys = -1;
     // 줄이 바뀔 때 올라가던 자동 스크롤이 아직 돌고 있으면 맨 위로 보내는 동작을 덮어써서 악보가 끝 줄에 남는다 → 먼저 멈춘다
@@ -1076,6 +1078,59 @@
     gEl.setAttribute('id', 'redNotes'); gEl.setAttribute('style', 'color:#e5192b;opacity:.92;pointer-events:none');
     gEl.innerHTML = out; svg.appendChild(gEl);
   }
+
+  // ---------- 실시간 채점 (1단계): 악보가 요구하는 음이 들렸는지만 본다. 맞으면 그 음표가 굵은 파란색 ----------
+  // 마이크는 '악보 채점 켜기'를 누를 때 열린다(버전 글자 5번 연타 → 테스트 화면). 재생 중에만 판정하고, 앱 피아노 소리는 꺼진다.
+  const LIVE_LAT = 0.15;  // 소리를 내고 분석 결과가 나오기까지의 지연(초). 파란 음표가 늦게/빨리 뜨면 이 값을 바꾼다
+  const LIVE_EARLY = 0.25, LIVE_LATE = 0.25; // 박 위치 허용 오차(초): 미리 치는 쪽, 늦게 치는 쪽(음 길이에 더해진다)
+  var live = { on: false, h: null, evs: [], hits: new Set(), total: 0 };
+  const hitEls = new Map();
+  function applyHits() {
+    if (!live || !live.hits || !live.hits.size) return;
+    live.hits.forEach(k => { const el = document.querySelector('.nh[data-k="' + k + '"]'); if (el) el.classList.add('ok'); });
+  }
+  function liveBuild() {
+    live.evs = []; live.total = 0; live.hits.clear();
+    document.querySelectorAll('.nh.ok').forEach(el => el.classList.remove('ok'));
+    const p = state.piece, N = (p && p.beats) || 3; if (!p) return;
+    p.bars.forEach((bar, bi) => ['rh', 'lh'].forEach(hand => {
+      if (!state.hands[hand]) return;
+      bar[hand].forEach((e, ei) => {
+        if (!e.notes || !e.notes.length) return;
+        live.evs.push({ gb: bi * N + e.beat, dur: e.dur, notes: e.notes.map((n, ni) => ({ midi: n.midi, key: bi + ':' + hand + ':' + ei + ':' + ni })) });
+        live.total += e.notes.length;
+      });
+    }));
+    live.evs.sort((x, y) => x.gb - y.gb); // 시간순(왼손·오른손이 섞여 있어도 아래 반복이 일찍 끊기지 않게)
+  }
+  function liveBegin() { if (live.on) liveBuild(); }
+  function liveFeed(stable) { // 마이크 분석 결과가 올 때마다: 지금 시각의 박 위치 근처 음들 중 들린 음을 맞음으로 표시
+    if (!play.on || play.paused || !audio.ctx || !stable.length) return;
+    const bs = play.beatSec, onGb = (audio.ctx.currentTime - play.t0 - LIVE_LAT) / bs;
+    const eB = LIVE_EARLY / bs, lB = LIVE_LATE / bs;
+    for (let i = 0; i < live.evs.length; i++) {
+      const e = live.evs[i];
+      if (onGb < e.gb - eB) break;           // 아직 올 때가 아닌 음부터는 정렬되어 있어 볼 필요 없다
+      if (onGb > e.gb + Math.min(e.dur, 1.5 / bs) + lB) continue;
+      e.notes.forEach(n => {
+        if (live.hits.has(n.key) || stable.indexOf(n.midi) < 0) return;
+        live.hits.add(n.key);
+        const el = document.querySelector('.nh[data-k="' + n.key + '"]'); if (el) el.classList.add('ok');
+      });
+    }
+  }
+  async function liveScore(on) {
+    if (on === live.on) return;
+    if (!on) { live.on = false; if (live.h) { live.h.stop(); live.h = null; } setVerTag(); return; }
+    if (!window.SRLive) await new Promise(ok => { const s = document.createElement('script'); s.src = 'rec/live.js'; s.onload = ok; document.head.appendChild(s); });
+    try {
+      live.h = await window.SRLive.listen(liveFeed);
+      live.on = true; liveBuild(); setVerTag();
+      if (play.on) stopPlay(false);
+      setStatus('채점 켜짐 · 재생하면 맞은 음이 파랗게 표시돼요');
+    } catch (e) { live.on = false; setStatus('마이크를 못 켰어요 (' + (e && e.name) + ')'); }
+  }
+  function setVerTag() { const v = $('ver'); if (v) v.textContent = 'v' + (v.dataset.v || (v.dataset.v = v.textContent.replace(/^v/, '').split(' ')[0])) + (live.on ? ' · 채점' : ''); }
   (function () { // 버전 글자 5번 연타(2초 안) → 실시간 채음 테스트 화면
     const v = $('ver'); if (!v) return; let n = 0, t = 0;
     v.addEventListener('click', e => { e.stopPropagation(); const now = Date.now(); n = now - t < 2000 ? n + 1 : 1; t = now; if (n >= 5) { n = 0; const go = () => window.SRLive && window.SRLive.open(); if (window.SRLive) go(); else { const s = document.createElement('script'); s.src = 'rec/live.js'; s.onload = go; document.head.appendChild(s); } } });
@@ -2307,7 +2362,7 @@
     Promise.all(ready).then(show); setTimeout(show, 2500); // 너무 오래 걸리면 있는 대로 보여 준다
   }
 
-  window.SRApp = { state, render, toggleHand, newPiece };
+  window.SRApp = { state, render, toggleHand, newPiece, liveScore, liveScoreOn: () => !!(live && live.on), _liveFeed: liveFeed, _live: () => live, _clock: () => ({ t: audio.ctx ? audio.ctx.currentTime : 0, t0: play.t0, bs: play.beatSec, on: play.on }) };
   initIntro();
   init();
   // 첫 화면이 그려진 뒤에 피아노 음원을 받는다 (시작 속도를 위해)
