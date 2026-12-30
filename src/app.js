@@ -514,7 +514,7 @@
       const to = Math.max(0, pad + si * sysH - 70);
       const vt = sheet.scrollTop, vb = vt + sheet.clientHeight, st0 = pad + si * sysH;
       const nSys = Math.ceil(SR.BARS / n), need = st0 + sysH * (si + 1 < nSys ? 2 : 1); // 지금 줄과 다음 줄이 함께 보이도록 한 줄 먼저 올린다
-      if (si === 0 && st0 >= vt && need <= vb) return; // 첫 줄이 이미 화면에 다 보이면 악보를 움직이지 않는다 (재생을 눌렀다고 위로 밀려 올라가지 않게). 두 번째 줄부터는 화면이 커도 줄이 바뀔 때마다 올린다
+      if (si === 0 && st0 >= vt && st0 + sysH <= vb) return; // 첫 줄이 이미 화면에 다 보이면 (다음 줄이 안 보여도) 악보를 움직이지 않는다 (재생을 눌렀다고 위로 밀려 올라가지 않게). 두 번째 줄부터는 화면이 커도 줄이 바뀔 때마다 올린다
       layout.scrollTo = { top: to, until: performance.now() + 2400 }; // 부드럽게 올라가는 중에 손을 대면 브라우저가 그 자리에서 멈춰 버린다 → 아래에서 목표까지 마저 보낸다
       slowScroll(sheet, to, reduce);
     }
