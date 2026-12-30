@@ -1532,7 +1532,7 @@
     let L = document.getElementById('ctl');
     if (!L) {
       L = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); L.id = 'ctl'; stage.appendChild(L);
-      L.addEventListener('click', e => { const pp = e.target.closest('[data-p]'); if (pp && !(pp.dataset.p === 'style' && state.level !== 4)) setDrawer(true, pp.dataset.p); });
+      L.addEventListener('click', e => { const pp = e.target.closest('[data-p]'); if (pp && !(pp.dataset.p === 'style' && state.level !== 4)) (window.__ctlGo || (w => setDrawer(true, w)))(pp.dataset.p); });
     }
     const r = svg.getBoundingClientRect(), s = stage.getBoundingClientRect();
     L.style.left = (r.left - s.left) + 'px'; L.style.top = (r.top - s.top) + 'px';
@@ -2099,7 +2099,7 @@
       const t = e.target.closest('.hit');
       if (t) { toggleHand(t.dataset.hand); return; }
       const pp = e.target.closest('[data-p]'); // 악보 위 제목 조각이나 템포를 누르면 그 설정이 열린다
-      if (pp) { if (!(pp.dataset.p === 'style' && state.level !== 4)) setDrawer(true, pp.dataset.p); return; }
+      if (pp) { if (!(pp.dataset.p === 'style' && state.level !== 4)) (window.__ctlGo || (w => setDrawer(true, w)))(pp.dataset.p); return; }
       tapKnock(); // 센서가 없을 때만: 악보의 빈 곳 톡이 노크를 대신한다
     });
 
@@ -2269,6 +2269,15 @@
         setTimeout(() => { out.remove(); dr.classList.remove('sliding'); dr.dataset.slide = 'done'; slideBusy = 0; }, 520);
       } catch (e) { slideBusy = 0; setDrawer(true, to); }
     }
+    // 제목·템포 글자를 눌러 설정을 고를 때: 설정창이 이미 열려 있으면 쓸어 넘길 때와 같은 애니메이션으로 해당 컨트롤을 보여 준다
+    window.__ctlGo = which => {
+      const dr = $('drawer'), cur = dr.dataset.open;
+      if (dr.hidden || !cur || cur === which || slideBusy) { setDrawer(true, which); return; }
+      const chain = state.level === 4 ? ['level', 'style', 'scale', 'tempo'] : ['level', 'scale', 'tempo'];
+      const i = chain.indexOf(cur), j = chain.indexOf(which);
+      if (i < 0 || j < 0) { setDrawer(true, which); return; }
+      slideTo(cur, which, j > i ? 'R' : 'L');
+    };
     // 설정창을 잡고 위로 가볍게 쓸어 올리면 닫힌다 (열릴 때 애니메이션의 반대로 올라가며 사라진다).
     // 템포 다이얼·템포 막대는 위아래 동작을 직접 쓰므로 거기서 시작한 동작만 뺀다. 나머지 컨트롤(작곡가, 레벨, 건반 등)에서는 위로 쓸면 닫힌다.
     (function () {
@@ -2342,7 +2351,7 @@
     const mk = (cls, parent, tag) => { const d = document.createElement(tag || 'div'); if (cls) d.className = cls; parent.appendChild(d); return d; };
     const root = mk('', stage); root.id = 'intro';
     const silk = mk('in-silk', root);
-    const txt = mk('in-txt', silk); txt.innerHTML = '<img class="in-pic" src="intro/heifetz-draw.webp" alt="" draggable="false"><div class="in-quote"><p class="q0">If I don\u2019t practice..</p><p class="s1">One day<br><em>I know it</em></p><p class="s2">Two days<br><em>the critics know it</em></p><p class="s3">Three days<br><em>the public knows it</em></p><p class="by">Jascha Heifetz</p></div>';
+    const txt = mk('in-txt', silk); txt.innerHTML = '<div class="in-name">Sight Leader</div><img class="in-pic" src="intro/heifetz-draw.webp" alt="" draggable="false"><div class="in-quote"><p class="q0">If I don\u2019t practice..</p><p class="s1">One day<br><em>I know it</em></p><p class="s2">Two days<br><em>the critics know it</em></p><p class="s3">Three days<br><em>the public knows it</em></p><p class="by">Jascha Heifetz</p></div>';
     const hint = mk('', root); hint.id = 'introHint'; hint.appendChild(document.createElement('i'));
     const corner = mk('', root); corner.id = 'introCorner';
     let t = null, idle = true, raf = 0, ph = 0, s = 40;
@@ -2433,6 +2442,22 @@
   // 첫 화면이 그려진 뒤에 피아노 음원을 받는다 (시작 속도를 위해)
   setTimeout(loadSamples, 1200);
   setTimeout(() => { try { if (!audio.ctx) ensureAudio(); } catch (e) { /* 무시 */ } }, 2800); // 오디오 준비는 첫 터치 전에 미리 (첫 터치에서 멈칫하지 않게)
+  // 앱을 보고 있는 동안 화면이 어두워지거나 꺼지지 않게 한다 (화면 켜짐 유지 API). 지원하지 않거나 막힌 곳에서는 조용히 넘어간다
+  (function () {
+    let lock = null, want = false;
+    const ask = () => {
+      try {
+        if (!navigator.wakeLock || lock || document.visibilityState !== 'visible') return;
+        navigator.wakeLock.request('screen').then(l => { lock = l; l.addEventListener('release', () => { lock = null; }); }).catch(() => { /* 막혀 있으면 무시 */ });
+      } catch (e) { /* 무시 */ }
+    };
+    ask();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ask(); });
+    // 처음엔 거부되는 기기가 있어서 첫 터치 때도 다시 시도한다
+    const again = () => { if (lock) { document.removeEventListener('pointerup', again, true); document.removeEventListener('touchend', again, true); return; } ask(); };
+    document.addEventListener('pointerup', again, { capture: true, passive: true });
+    document.addEventListener('touchend', again, { capture: true, passive: true });
+  })();
   // 이미지·소리·글꼴을 폰에 저장해 두는 서비스워커 (github.io 에서만 동작)
   try {
     if ('serviceWorker' in navigator && /\.github\.io$/.test(location.hostname)) {

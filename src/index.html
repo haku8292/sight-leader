@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>초견 트레이너</title>
+<title>Sight Leader</title>
 <meta name="claude:search" content="피아노 초견 연습용 웹 앱. 화면에는 악보만 보이고, 왼쪽 위 그랜드피아노 아이콘을 누르면 조성·레벨·템포 설정이 열린다. 쇼팽 전주곡 Op.28의 24개 조성 중 하나를 고르면 16마디 악보가 매번 새로 만들어지고, 빨간 바가 움직이며 소리를 들려준다. 오른손과 왼손을 따로 끄고 켤 수 있다. sight-reading trainer 라고도 부른다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -132,7 +132,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #intro { position: absolute; inset: 0; z-index: 40; overflow: hidden; touch-action: none; }
 .in-silk, .in-wrap .in-silk { position: absolute; inset: 0; overflow: hidden; display: flex; align-items: flex-start; justify-content: center; text-align: center;
  background: url(intro/ms-paper.webp) center / cover no-repeat, #dccaa0; }
-.in-txt { position: relative; z-index: 1; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: clamp(28px, 9vh, 80px); box-sizing: border-box; pointer-events: none; }
+.in-txt { position: relative; z-index: 1; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: clamp(44px, 9vh, 80px); box-sizing: border-box; pointer-events: none; }
+.in-name { position: absolute; top: clamp(10px, 3vh, 26px); left: 0; right: 0; text-align: center; font: 400 clamp(15px, 4.4vw, 20px)/1 Georgia, 'Times New Roman', serif; letter-spacing: .24em; text-transform: uppercase; color: rgba(29,23,16,.72); pointer-events: none; }
 .in-pic { position: absolute; right: -6%; bottom: 0; height: 92%; width: auto; max-width: 112%; opacity: .4; pointer-events: none; user-select: none; -webkit-user-drag: none; }
 .in-quote { margin-top: clamp(4px, 1.5vh, 16px); padding: 0 24px; text-align: center; font-family: Georgia, 'Times New Roman', serif; color: #1d1710; }
 .in-quote p { margin: 0 0 clamp(8px, 1.8vh, 16px); font-size: clamp(14px, 4.2vw, 19px); line-height: 1.4; letter-spacing: .02em; }
@@ -437,11 +438,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 </style>
 </head>
 <body>
-<h1 class="sr-only">초견 트레이너</h1>
+<h1 class="sr-only">Sight Leader</h1>
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.1.8</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.1.9</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -474,7 +475,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612300753'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612301239'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -483,7 +484,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612300753"></script>
-<script src="app.js?v=202612300753"></script>
+<script src="engine.js?v=202612301239"></script>
+<script src="app.js?v=202612301239"></script>
 </body>
 </html>
