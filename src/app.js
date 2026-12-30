@@ -454,7 +454,7 @@
         const sg = piece.ref && piece.ref.segs;
         const t = sg && sg.find(s => s.bar >= si * n && s.bar < si * n + n);
         const f0 = sysChords[0] || { x: x0 + headerW, y: tSpec.yTop - 14, len: 1 };
-        out += `<text class="sys-label" x="${x0 + 2}" y="${f1(f0.y)}">${si * n + 1}</text>`;
+        if (si > 0) out += `<text class="sys-label" x="${x0 + 2}" y="${f1(f0.y)}">${si * n + 1}</text>`; // 첫 줄의 '1'은 생략 (첫 마디라 뻔하고, 그 자리가 이미 복잡하다)
         if (t) {
           const tx = f0.x + f0.len * 9.5 + 26, tw = t.title.length * 6.4 + 4;
           // 오른쪽 마디의 코드 기호와 가로로 겹치고 높이도 비슷하면 곡명만 한 줄 위로
@@ -514,7 +514,7 @@
       const to = Math.max(0, pad + si * sysH - 70);
       const vt = sheet.scrollTop, vb = vt + sheet.clientHeight, st0 = pad + si * sysH;
       const nSys = Math.ceil(SR.BARS / n), need = st0 + sysH * (si + 1 < nSys ? 2 : 1); // 지금 줄과 다음 줄이 함께 보이도록 한 줄 먼저 올린다
-      if (st0 >= vt && need <= vb) return; // 지금 줄이 이미 화면에 다 보이면 악보를 움직이지 않는다 (재생을 눌렀다고 위로 밀려 올라가지 않게)
+      if (si === 0 && st0 >= vt && need <= vb) return; // 첫 줄이 이미 화면에 다 보이면 악보를 움직이지 않는다 (재생을 눌렀다고 위로 밀려 올라가지 않게). 두 번째 줄부터는 화면이 커도 줄이 바뀔 때마다 올린다
       layout.scrollTo = { top: to, until: performance.now() + 2400 }; // 부드럽게 올라가는 중에 손을 대면 브라우저가 그 자리에서 멈춰 버린다 → 아래에서 목표까지 마저 보낸다
       slowScroll(sheet, to, reduce);
     }
