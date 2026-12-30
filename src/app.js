@@ -374,7 +374,7 @@
       // 웹폰트가 늦게 로드돼 실제 글자가 더 넓어진 경우: 그리고 난 뒤 잰 결과를 기억해 두었다가 두 줄로
       if (tparts.length > 3 && titleWide === full + '|' + Math.min(cw, sheet.clientWidth || cw)) twoLine = true;
     } catch (e) { /* 측정 불가면 한 줄 */ }
-    const tempoGap = 30; // 첫 마디 코드 기호가 템포 글자를 피해 옆으로 밀리지 않도록, 악보를 이만큼 내려 템포와 악보 사이를 비운다
+    const tempoGap = 54; // 첫 마디 코드 기호가 템포 글자를 피해 옆으로 밀리지 않도록, 악보를 이만큼 내려 템포와 악보 사이를 비운다
     // 첫 줄에 높은 음이 있어 코드/번호/곡명 줄이 위로 올라가면, 템포 글자는 그대로 두고 악보 전체를 그만큼 더 내린다
     const hasTitle = !!(piece.ref && piece.ref.segs), defRel = -tempoGap - (twoLine ? 31 : 38);
     let ct0 = Infinity; for (let k = 0; k < n; k++) ct0 = Math.min(ct0, chordY(k, staffSpec('treble', 0)));
@@ -419,6 +419,7 @@
             if (bi === 0) { // 첫 마디 위: 4분음표 = 템포
               const tx0 = x0 + 8, ty = spec.yTop + tempoRel; // 높은음자리표 위: 빠르기말 + 4분음표 = 템포
               out += `<g class="tempo" data-p="tempo" fill="currentColor" style="color:var(--ink)"><text id="tempoName" x="${f1(tx0)}" y="${f1(ty)}" font-size="20" font-weight="400" font-family="'Satisfy', 'Snell Roundhand', 'Segoe Script', 'Brush Script MT', cursive">${TEMPI[nearestTempo(state.bpm)][0]}</text><g id="tempoRest" transform="translate(${f1(tx0 + 70)} 0)"><ellipse cx="4.5" cy="${f1(ty - 2.5)}" rx="4.6" ry="3.4" transform="rotate(-20 4.5 ${f1(ty - 2.5)})"/><line x1="8.6" y1="${f1(ty - 3.6)}" x2="8.6" y2="${f1(ty - 17)}" stroke="currentColor" stroke-width="1.5"/><text id="tempoVal" x="16" y="${f1(ty)}" font-size="15" font-weight="700" font-family="IBM Plex Sans KR, sans-serif">= ${state.bpm}</text></g></g>`;
+              out += cnMarkup(tx0 - 14, ty + 10);
             }
           }
           out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1, bi + ':' + hand);
@@ -835,6 +836,45 @@
     el.addEventListener('pointerdown', e => { if (play.on) stopPlay(false); if (e.pointerType === 'mouse' || userActive()) reviveAudio(); }, { capture: true });
   }
 
+
+  // 도입 박자계 옆 4컷 애니메이션(졸라맨이 인사 → 앉기 → 두 손 들기 → 내려치기). 템포 글자 아래에 그린다
+  function cnMarkup(ax, ay) {
+    const H = 46, k = H / 542;
+    return `<g id="cn" class="b0" style="--beat:${f1(60 / state.bpm * 100) / 100}s" transform="translate(${f1(ax + 170 * k)} ${f1(ay - 370 * k)}) scale(${k.toFixed(4)})" pointer-events="none"><g class="cn-fade">` +
+      `<path d="M-120 904H960" stroke="currentColor" stroke-width="7" stroke-linecap="round" opacity=".25"/>` +
+      `<image href="anim/stool.webp" x="148" y="772" width="168" height="130"/><g class="cn-piano"><image href="anim/piano.webp" x="318" y="440" width="664" height="468"/></g>` +
+      `<g class="cn-f f1"><path class="ink" d="M40 760L20 898M40 760L64 898"/><g class="ub"><path class="ink" d="M40 632V760"/><path class="ink" d="M40 650L14 706"/><path class="ink" d="M40 650L78 700L48 672"/></g><g class="bh"><circle class="ink" cx="40" cy="590" r="36"/><path class="thin" style="stroke-width:6" d="M24 586Q29 593 34 586M46 586Q51 593 56 586"/><path class="thin" style="stroke-width:6" d="M33 602Q40 608 47 602"/></g></g>` +
+      `<g class="cn-f f2"><circle class="ink" cx="236" cy="592" r="36"/><circle cx="252" cy="586" r="6" fill="currentColor"/><path class="thin" style="stroke-width:6" d="M248 606Q256 612 264 606"/><path class="ink" d="M232 628L226 770L318 770L318 898"/><path class="ink" d="M232 650L292 700L346 730"/></g>` +
+      `<g class="cn-f f3"><g class="fx"><path class="thin" d="M270 430L254 395M336 420L338 382M404 450L434 422"/></g><circle class="ink" cx="196" cy="606" r="36"/><circle cx="212" cy="600" r="6" fill="currentColor"/><path class="thin" style="stroke-width:6" d="M202 582L230 590"/><path class="ink" style="stroke-width:12" d="M214 628L228 628"/><path class="ink" d="M208 640L236 770L318 770L318 898"/>` +
+      `<g class="up"><path class="ink" d="M238 654L264 548L298 478"/><circle class="solid" cx="300" cy="480" r="11"/><path class="thin" d="M288 490Q290 522 310 538M302 486Q314 518 338 526M316 478Q338 494 354 516"/><path class="ink" d="M240 656L338 612L372 508"/><circle class="solid" cx="374" cy="506" r="11"/><path class="thin" d="M362 516Q364 550 384 564M376 512Q390 544 414 552M392 506Q414 524 428 546"/></g></g>` +
+      `<g class="cn-f f4"><g class="lean"><circle class="ink" cx="270" cy="604" r="36"/><circle cx="286" cy="598" r="6" fill="currentColor"/><path class="thin" style="stroke-width:6" d="M276 580L304 590"/><path class="ink" d="M284 624L300 624"/><path class="ink" d="M258 636L240 770L318 770L318 898"/><g class="down"><path class="ink" d="M262 654L316 690L352 728"/><path class="ink" d="M262 658L312 700L348 732"/></g></g><g class="burst"><path class="thin" d="M352 712L370 676M366 718L404 700M370 736L410 744M346 704L346 664"/></g></g>` +
+      `</g></g>`;
+  }
+  // 카운트인 박(1~4컷): 마지막 클릭이 항상 4컷(내려치기)이 되도록 뒤에서부터 맞춘다. 0이면 숨김
+  ['anim/piano.webp', 'anim/stool.webp'].forEach(u => { new Image().src = u; });
+  // 지금 시각에 보여줄 컷(0~4). 클릭 N번 + 연주 시작 순간을 합쳐 마지막이 항상 4컷(내려치기)이 되도록 뒤에서부터 맞춘다:
+  // 4/4는 클릭 1~4 = 1~4컷, 3/4는 클릭 1~3 = 1~3컷 + 연주 첫 박 = 4컷. 내려치는 손이 닿는 순간이 박에 오도록 4컷은 조금 일찍 바꾼다
+  function cnFrameNow(now) {
+    const K = play.clicks.length, M = K < 4 ? K + 1 : K, bs = play.beatSec;
+    const tv = now - (audio.ctx && audio.ctx.outputLatency ? audio.ctx.outputLatency : 0); // 소리가 실제로 들리는 시각에 맞춘다
+    let f = K >= 4 ? 1 : 0, t4 = 0;
+    for (let pi = 0; pi < M; pi++) {
+      const T = pi < K ? play.startAt + play.clicks[pi] * bs : play.t0;
+      const fr = Math.max(1, pi - (M - 4) + 1);
+      if (fr === 4) t4 = T;
+      if (tv >= T - (fr === 4 ? 0.15 * bs : 0)) f = fr;
+    }
+    if (f === 4 && tv > t4 + bs) f = 0; // 내려친 뒤 한 박 동안 서서히 사라진다
+    return f;
+  }
+  function cnSet(f) {
+    const g = document.getElementById('cn'); if (!g) return;
+    if (g.dataset.f === String(f)) return;
+    g.dataset.f = String(f);
+    g.setAttribute('class', 'b' + f);
+    if (f) { const w = g.querySelector('.cn-fade'); w.style.animation = 'none'; void w.getBoundingClientRect(); w.style.animation = ''; }
+  }
+
   function click(when, accent) {
     const ctx = audio.ctx;
     const osc = ctx.createOscillator();
@@ -887,6 +927,7 @@
     play.t0 = play.startAt + play.N * play.beatSec; // 한 마디 카운트인
     play.clicks.forEach((b, i) => click(play.startAt + b * play.beatSec, i === 0));
     play.on = true;
+    { const g = document.getElementById('cn'); if (g) { g.style.setProperty('--beat', play.beatSec + 's'); delete g.dataset.f; } cnSet(0); }
     play.gb = 0; play.minGb = 0; play.seekBar = null;
     liveBegin();
     recBegin();
@@ -919,6 +960,7 @@
     const now = audio.ctx.currentTime;
     const gb = (now - play.t0) / play.beatSec;
     play.gb = gb;
+    cnSet(cnFrameNow(now));
     if (gb < 0 && !play.minGb) {
       const k = Math.min(play.clicks.length, play.clicks.filter(b => b * play.beatSec <= now - play.startAt + 1e-6).length);
       setStatus('카운트 ' + Math.max(1, k));
@@ -937,6 +979,7 @@
   function pausePlay() {
     if (!play.on || play.paused) return;
     play.paused = true;
+    cnSet(0);
     recPause();
     // 먼저 소리를 0으로 줄인 뒤 시계를 멈춘다: 멈춘 오디오 장치 버퍼에 남은 소리가 나중에 "삑" 하고 새어 나오는 걸 막는다
     const t = audio.ctx.currentTime;
@@ -983,6 +1026,7 @@
   }
 
   function stopPlay(finished) {
+    cnSet(0);
     play.paused = false; play.seekBar = null; play.minGb = 0;
     clearTimeout(play.susT);
     if (audio.ctx) {
@@ -2352,6 +2396,8 @@
     const root = mk('', stage); root.id = 'intro';
     const silk = mk('in-silk', root);
     const txt = mk('in-txt', silk); txt.innerHTML = '<div class="in-name">Sight Leader</div><img class="in-pic" src="intro/heifetz-draw.webp" alt="" draggable="false"><div class="in-quote"><p class="q0">If I don\u2019t practice..</p><p class="s1">One day<br><em>I know it</em></p><p class="s2">Two days<br><em>the critics know it</em></p><p class="s3">Three days<br><em>the public knows it</em></p><p class="by">Jascha Heifetz</p></div>';
+    // 배경: 올려 준 자필 악보 사진을 70% 농도로 깐다
+    { const w = mk('in-ms', silk); silk.insertBefore(w, txt); w.innerHTML = '<img src="intro/ms-photo.jpg" alt="" draggable="false">'; }
     const hint = mk('', root); hint.id = 'introHint'; hint.appendChild(document.createElement('i'));
     const corner = mk('', root); corner.id = 'introCorner';
     let t = null, idle = true, raf = 0, ph = 0, s = 40;

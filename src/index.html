@@ -7,7 +7,7 @@
 <meta name="claude:search" content="피아노 초견 연습용 웹 앱. 화면에는 악보만 보이고, 왼쪽 위 그랜드피아노 아이콘을 누르면 조성·레벨·템포 설정이 열린다. 쇼팽 전주곡 Op.28의 24개 조성 중 하나를 고르면 16마디 악보가 매번 새로 만들어지고, 빨간 바가 움직이며 소리를 들려준다. 오른손과 왼손을 따로 끄고 켤 수 있다. sight-reading trainer 라고도 부른다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Satisfy&family=Archivo:wght@800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Satisfy&family=Archivo:wght@800&family=Oswald:wght@600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <script>
 /* 처음 한 번만 보이는 인트로의 그림·서명 글꼴은 그때만 미리 받는다. 낙서용 글꼴은 첫 화면이 뜬 뒤에 받는다 */
 (function () {
@@ -132,14 +132,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #intro { position: absolute; inset: 0; z-index: 40; overflow: hidden; touch-action: none; }
 .in-silk, .in-wrap .in-silk { position: absolute; inset: 0; overflow: hidden; display: flex; align-items: flex-start; justify-content: center; text-align: center;
  background: url(intro/ms-paper.webp) center / cover no-repeat, #dccaa0; }
-.in-txt { position: relative; z-index: 1; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: clamp(44px, 9vh, 80px); box-sizing: border-box; pointer-events: none; }
-.in-name { position: absolute; top: clamp(10px, 3vh, 26px); left: 0; right: 0; text-align: center; font: 400 clamp(15px, 4.4vw, 20px)/1 Georgia, 'Times New Roman', serif; letter-spacing: .24em; text-transform: uppercase; color: rgba(29,23,16,.72); pointer-events: none; }
+.in-txt { position: relative; z-index: 1; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: clamp(56px, 10vh, 90px); box-sizing: border-box; pointer-events: none; }
+.in-ms { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.in-ms img { width: 100%; height: 100%; display: block; object-fit: cover; transform: scale(1.04); opacity: .1; user-select: none; -webkit-user-drag: none; }
+.in-name { position: absolute; top: clamp(12px, 2.8vh, 24px); left: 0; right: 0; text-align: center; font: 600 clamp(21px, 6vw, 30px)/1 'Oswald', 'Arial Narrow', 'Roboto Condensed', Impact, sans-serif; letter-spacing: .08em; white-space: nowrap; text-transform: uppercase; color: #d8561a; text-shadow: 0 1px 0 rgba(255,241,228,.55); pointer-events: none; }
 .in-pic { position: absolute; right: -6%; bottom: 0; height: 92%; width: auto; max-width: 112%; opacity: .4; pointer-events: none; user-select: none; -webkit-user-drag: none; }
 .in-quote { margin-top: clamp(4px, 1.5vh, 16px); padding: 0 24px; text-align: center; font-family: Georgia, 'Times New Roman', serif; color: #1d1710; }
-.in-quote p { margin: 0 0 clamp(8px, 1.8vh, 16px); font-size: clamp(14px, 4.2vw, 19px); line-height: 1.4; letter-spacing: .02em; }
-.in-quote p.q0 { font-style: italic; font-size: clamp(16px, 4.8vw, 22px); margin-bottom: clamp(12px, 2.6vh, 24px); }
+.in-quote p { margin: 0 0 clamp(8px, 1.8vh, 16px); font-size: clamp(12px, 3.6vw, 16px); line-height: 1.4; letter-spacing: .02em; }
+.in-quote p.q0 { font-style: italic; font-size: clamp(14px, 4.1vw, 19px); margin-bottom: clamp(12px, 2.6vh, 24px); }
 .in-quote { width: min(86%, 340px); box-sizing: border-box; padding: 0; text-align: left; }
-.in-quote p.by { white-space: nowrap; margin: clamp(6px, 1.4vh, 14px) 0 0; font: 400 clamp(40px, 12vw, 58px)/1 'Mrs Saint Delafield', 'Satisfy', cursive; color: #1d1710; text-align: right; transform: rotate(-4deg); transform-origin: 100% 50%; }
+.in-quote p.by { white-space: nowrap; margin: clamp(6px, 1.4vh, 14px) 0 0; font: 400 clamp(32px, 9.5vw, 46px)/1 'Mrs Saint Delafield', 'Satisfy', cursive; color: #1d1710; text-align: right; transform: rotate(-4deg); transform-origin: 100% 50%; }
 .in-quote p.s1 { margin-left: 0; }
 .in-quote p.s2 { margin-left: 16%; }
 .in-quote p.s3 { margin-left: 32%; }
@@ -183,6 +185,35 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 
 #ctl { --tap-ink: #f6ecd6; }
 /* 악보 위 필기체(Satisfy)는 굵기가 하나뿐이라 가짜 굵게를 막고, 테두리로 살짝만 보강 */
+/* 도입 박자계 4컷 애니메이션 (템포 글자 아래) */
+#score #cn.b0 { opacity: 0; }
+#score #cn .ink { stroke: currentColor; fill: none; stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; }
+#score #cn .thin { stroke: currentColor; fill: none; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
+#score #cn .solid { fill: currentColor; stroke: currentColor; stroke-width: 6; stroke-linejoin: round; }
+#score #cn { color: var(--ink); }
+#score #cn .cn-f { opacity: 0; }
+#score #cn.b1 .f1, #score #cn.b2 .f2, #score #cn.b3 .f3, #score #cn.b4 .f4 { opacity: 1; }
+#score #cn .burst { opacity: 0; }
+#score #cn.b1 .ub { transform-origin: 40px 760px; animation: cnBowU calc(var(--beat) * .95) ease-in-out both; }
+#score #cn.b1 .bh { transform-origin: 40px 632px; animation: cnBowH calc(var(--beat) * .95) ease-in-out both; }
+#score #cn.b2 .f2 { animation: cnSit calc(var(--beat) * .5) ease-out; }
+#score #cn.b3 .up { animation: cnRise calc(var(--beat) * .7) cubic-bezier(.2, .8, .3, 1) both; }
+#score #cn.b3 .fx { transform-origin: 300px 440px; animation: cnPop calc(var(--beat) * .8) ease-out both; }
+#score #cn.b4 .down { transform-origin: 262px 654px; animation: cnSlam calc(var(--beat) * .16) cubic-bezier(.5, 0, 1, .6) both; }
+#score #cn.b4 .burst { transform-origin: 356px 728px; animation: cnBur calc(var(--beat) * .5) ease-out calc(var(--beat) * .14) both; }
+#score #cn.b4 .cn-piano { animation: cnShk calc(var(--beat) * .4) linear calc(var(--beat) * .14) both; }
+#score #cn.b4 .lean { animation: cnLean calc(var(--beat) * .16) ease-in both; }
+#score #cn.b4 .cn-fade { animation: cnFo var(--beat) linear both; }
+@keyframes cnBowU { 0% { transform: scaleY(1); } 35%, 65% { transform: scaleY(.84); } 100% { transform: scaleY(1); } }
+@keyframes cnBowH { 0% { transform: translateY(0) rotate(0); } 35%, 65% { transform: translateY(30px) rotate(12deg); } 100% { transform: translateY(0) rotate(0); } }
+@keyframes cnSit { 0% { transform: translate(-80px, -30px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes cnRise { 0% { transform: translateY(120px); } 100% { transform: none; } }
+@keyframes cnPop { 0% { opacity: 0; transform: scale(.6); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes cnSlam { 0% { transform: rotate(-125deg); } 100% { transform: rotate(0); } }
+@keyframes cnLean { 0% { transform: translateX(-14px); } 100% { transform: translateX(10px); } }
+@keyframes cnBur { 0% { opacity: 1; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.5); } }
+@keyframes cnShk { 0% { transform: translate(0, 0); } 10% { transform: translate(8px, -5px); } 20% { transform: translate(-8px, 5px); } 30% { transform: translate(7px, -4px); } 40% { transform: translate(-7px, 4px); } 55% { transform: translate(4px, -3px); } 70% { transform: translate(-3px, 2px); } 85% { transform: translate(2px, -1px); } 100% { transform: translate(0, 0); } }
+@keyframes cnFo { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
 #score .tt, #score #tempoName { font-weight: 400; stroke-width: .45px; }
 /* 설정 중 악보 위 글자: 평소의 필기체와 달리 굵은 그로테스크(Archivo)로 또렷하게 */
 #ctl text, #ctl g.tempo text { font-family: 'Archivo', 'IBM Plex Sans KR', sans-serif; font-style: normal; letter-spacing: .01em; }
@@ -442,7 +473,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.1.9</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.1.10</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -475,7 +506,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612301239'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612310511'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -484,7 +515,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612301239"></script>
-<script src="app.js?v=202612301239"></script>
+<script src="engine.js?v=202612310511"></script>
+<script src="app.js?v=202612310511"></script>
 </body>
 </html>
