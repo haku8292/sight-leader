@@ -279,7 +279,6 @@
   }
 
   // ---- 악보 생성 -------------------------------------------------------
-  const BEAT_PATTERNS_L5 = [['q', 'e'], ['e', 'q'], ['e', 'e']];
 
   function rightHandEvents(level, chord, rng) {
     const ev = (beat, dur, notes) => ({ beat, dur, notes });
@@ -522,7 +521,6 @@
     return items.map(it => it.rest ? rest(it.beat, it.dur) : evn(it.beat, it.dur, [pits[k++]]));
   }
 
-  const RH7 = [60, 84];
   const useFor = (d, sevDegs) => sevDegs.includes(d) ? 'sev' : 'tri';
 
   // ---- 바흐: 푸가식 2성 대위법 ------------------------------------------------
@@ -707,13 +705,6 @@
     return out.slice(0, count);
   }
   const OKDUR = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
-
-  // 곡마다 왼손 특정 반주형을 반드시 2마디 이상(2~4마디) 넣는다: 모차르트=알베르티, 슈베르트=동음 화음연타
-  function forceRun(c, tex) {
-    const { st, idx, rng } = c;
-    if (st.fRun === undefined) st.fRun = { s: 1 + Math.floor(rng() * 10), n: 2 + Math.floor(rng() * 3) };
-    return idx >= st.fRun.s && idx < st.fRun.s + st.fRun.n ? tex : null;
-  }
 
   function barMozart(c) {
     const { d, dn, idx, kit, st, rng, N, comp } = c;
@@ -1096,14 +1087,6 @@
 
   // 쇼팽: 녹턴(칸타빌레 + 넓은 아르페지오), 왈츠(저음-화음-화음), 에튀드(16분음표 질주),
   // 전주곡(반복 화음), 마주르카(점음표 리듬)를 마디/악구마다 바꿔 가며 섞는다.
-  const CHOPIN_CELLS = {
-    cantabile: [[1.5, 0.5, 0.5, 0.25, 0.25], [2, 0.5, 0.5], [1.5, 0.75, 0.25, 0.5], [2, 1], [1.5, 0.25, 0.25, 0.5, 0.5], [1, 2]],
-    mazurka: [[0.75, 0.25, 1, 1], [0.75, 0.25, 0.75, 0.25, 1], [1, 0.75, 0.25, 1], [0.75, 0.25, 1, 0.5, 0.5]],
-    fiorit: [[1, 0.5, 0.5, 0.25, 0.25, 0.25, 0.25], [1, 1, 0.25, 0.25, 0.25, 0.25], [1, 0.5, 0.25, 0.25, 0.5, 0.5], [0.5, 0.5, 0.5, 0.25, 0.25, 0.5, 0.5]],
-    breath: [[-0.5, 0.5, 0.5, 0.5, 0.5, 0.5], [-1, 0.5, 0.5, 1], [-0.5, 0.5, 1, 0.5, 0.5]],
-    run: [[0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 1], [1, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25]]
-  };
-
   function barChopin(c) {
     const { d, idx, kit, st, rng, N, comp } = c;
     const k = idx % 4;
@@ -1343,6 +1326,7 @@
     const list = KW[styleId][key.mode === 'major' ? 'M' : 'm'];
     return list && list.length ? list : null;
   }
+  let kwLastPage = []; // 바로 앞 페이지에서 쓴 원곡 조각 (다음 페이지는 같은 마디를 최대한 쓰지 않는다)
   const kwRecent = {}; // 최근에 뽑은 구간(새 악보를 눌렀을 때 같은 게 연속으로 나오지 않게)
   function kwPick(pool, T, rng, memo, okFn) {
     const cls = [[], [], []]; // 같은 조성 / 가까운 조성(±2) / 먼 조성
@@ -1479,7 +1463,11 @@
           let meter = null, fail = false, bmin = 1e9, bmax = -1e9;
           for (let si = 0; si < NSEG && !fail; si++) {
             const okBase = i => Math.max(bmax, bpOf(i)) - Math.min(bmin, bpOf(i)) <= KW_SPREADS[spread] && (cnt[pool[i].f] || 0) < maxPer && !picked.some(j => pool[j].f === pool[i].f && Math.abs(pool[j].s - pool[i].s) < SEG) && (meter === null || KW_METERS[pool[i].m].N === meter);
-            let ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && segOk(pool[i], si, tries < 20));
+            // 직전 페이지에서 쓴 마디와 겹치는 조각은 먼저 빼고 고른다. 후보가 없을 때(원곡이 적은 작곡가)만 겹침을 허용한다
+            const fresh = i => !kwLastPage.some(u => u.f === pool[i].f && Math.abs(u.s - pool[i].s) < SEG);
+            let ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && fresh(i) && segOk(pool[i], si, tries < 20));
+            if (ix < 0) ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && fresh(i) && segOk(pool[i], si, false));
+            if (ix < 0) ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && segOk(pool[i], si, tries < 20));
             if (ix < 0) ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && segOk(pool[i], si, false));
             if (ix < 0) { fail = true; break; }
             cnt[pool[ix].f] = (cnt[pool[ix].f] || 0) + 1; picked.push(ix); bmin = Math.min(bmin, bpOf(ix)); bmax = Math.max(bmax, bpOf(ix)); meter = KW_METERS[pool[ix].m].N; pick.push(ix);
@@ -1490,6 +1478,7 @@
       if (!ids) return null; // 조각을 못 모으면 기존 작법으로
     }
     const ws = ids.map(i => pool[i]), os = ids.map(() => 0);
+    kwLastPage = ws.map(w => ({ f: w.f, s: w.s }));
     // 박 수(N)가 같은 박자끼리 섞는다 (4/4와 2/2는 4박, 3/4와 6/8은 3박). 섞였으면 4/4 또는 3/4로 적는다
     const names = ws.map(w => w.m), mname = names.every(x => x === names[0]) ? names[0] : (KW_METERS[names[0]].N === 4 ? '4/4' : KW_METERS[names[0]].N === 3 ? '3/4' : names[0]);
     const A = Object.assign({}, ws[0], { m: mname }), mt = KW_METERS[mname], N = mt.N, kit = styleKit(key), sp = kwSpeller(key);
@@ -1528,7 +1517,7 @@
       return out;
     });
     const refText = ws.map((w, si) => kwLabel(w.f) + ' ' + (w.s + os[si] + 1) + '~' + (w.s + os[si] + (si === NSEG - 1 ? SEG - 1 : SEG)) + '마디').join(' + ');
-    return { key, level: 7, style: styleId, beats: N, meter: A.m, tsTop: mt.top, tsBot: mt.bot, comp: !!mt.comp, clicks: mt.clicks, sig: keySignature(key), bars, tpl: ids, ref: { file: A.f, from: A.s + os[0] + 1, text: refText, segs: ws.map((w, si) => ({ bar: si * SEG, title: kwTitle(w.f), bpm: w.bpm || 96 })) }, bpm: kwTempo({ bpm: Math.round(ws.reduce((s, w) => s + (w.bpm || 96), 0) / ws.length) }, bars) };
+    return { key, level: 7, style: styleId, beats: N, meter: A.m, tsTop: mt.top, tsBot: mt.bot, comp: !!mt.comp, clicks: mt.clicks, sig: keySignature(key), bars, tpl: ids, ref: { file: A.f, from: A.s + os[0] + 1, text: refText, src: ws.map(w => ({ f: w.f, s: w.s })), segs: ws.map((w, si) => ({ bar: si * SEG, title: kwTitle(w.f), bpm: w.bpm || 96 })) }, bpm: kwTempo({ bpm: Math.round(ws.reduce((s, w) => s + (w.bpm || 96), 0) / ws.length) }, bars) };
   }
   function generateStyled(key, rng, styleId, givenProg) {
     const gp = Array.isArray(givenProg) ? { degs: givenProg } : (givenProg || {});

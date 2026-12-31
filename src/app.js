@@ -340,10 +340,31 @@
     if (!piece) return;
     const sig = piece.sig;
     const ott = ottavaPlan(piece); // 8va/8vb 적용된 표시용 음표
+    // 위로 향한 기둥/보의 가장 높은 끝(y). drawBarHand 의 보 묶음·기둥 방향·기둥 길이 규칙과 같게 계산한다
+    const stemTipTop = (events, spec) => {
+      const { mid, yOf } = spec, N0 = piece.beats || 3, gl = piece.comp ? 1.5 : N0 >= 4 ? 2 : N0 === 2 ? 2 : 1;
+      const has = ev => !ev.rest && ev.notes && ev.notes.length;
+      const avgOf = ev => ev.notes.reduce((s, n) => s + n.oct * 7 + n.li, 0) / ev.notes.length;
+      let top = Infinity;
+      for (let i = 0; i < events.length; i++) {
+        if (!has(events[i])) continue;
+        const g = [events[i]];
+        while (g[g.length - 1].dur < 0.6) {
+          const last = g[g.length - 1], nx = events[events.indexOf(last) + 1];
+          if (nx && has(nx) && nx.dur < 0.6 && Math.abs(nx.beat - (last.beat + last.dur)) < 1e-6 && Math.floor((nx.beat + 1e-6) / gl) === Math.floor((last.beat + 1e-6) / gl)) g.push(nx); else break;
+        }
+        if (g.length > 1) i = events.indexOf(g[g.length - 1]);
+        if (g[0].dur >= 4 || g.reduce((s, ev) => s + avgOf(ev), 0) / g.length >= mid) continue; // 온음표는 기둥 없음, 아래로 향한 기둥은 코드와 상관없음
+        let tip = Math.min(...g.map(ev => Math.min(...ev.notes.map(n => yOf(n.oct * 7 + n.li)))) ) - 3.5 * S;
+        top = Math.min(top, Math.min(tip, yOf(mid)));
+      }
+      return top;
+    };
     const chordY = (bi, spec) => { // 코드 기호의 글자 아랫선: 높은 음/보조선, 8va 기호와 겹치지 않게
       let hi = Infinity;
       ott.disp[bi].rh.forEach(ev => ev.notes.forEach(nt => { hi = Math.min(hi, spec.yOf(nt.oct * 7 + nt.li)); }));
       let cy = Math.min(spec.yTop - 14, hi - 16);
+      cy = Math.min(cy, stemTipTop(ott.disp[bi].rh, spec) - 7); // 위로 올라간 기둥·보 끝보다 위에 둔다 (코드 글자가 보와 겹치지 않게)
       if (ott.reg[bi].rh.length) cy = Math.min(cy, Math.min(spec.yTop - 15, hi - 20) - 14);
       return cy;
     };
@@ -356,7 +377,8 @@
     const dense = piece.level === 7; // 레벨 7은 16분음표가 있어 마디를 더 넓게
     let n = 4;
     if (avail / 4 < (dense ? (N === 4 ? 285 : 230) : 165)) n = 2;
-    if (avail / 2 < (dense ? (N === 4 ? 250 : 200) : 130)) n = 1;
+    // 아무리 좁은 화면이어도 한 줄에 두 마디는 표시한다 (한 마디만 남기지 않는다). 단 비르투오조(레벨 7)는 16분음표 때문에 예전처럼 한 마디까지 줄인다
+    if (dense && avail / 2 < (N === 4 ? 250 : 200)) n = 1;
     const W = avail / n;
     const sysCount = SR.BARS / n;
     const sysH = 250;
@@ -515,8 +537,10 @@
       const vt = sheet.scrollTop, vb = vt + sheet.clientHeight, st0 = pad + si * sysH;
       const nSys = Math.ceil(SR.BARS / n), need = st0 + sysH * (si + 1 < nSys ? 2 : 1); // 지금 줄과 다음 줄이 함께 보이도록 한 줄 먼저 올린다
       if (si === 0 && st0 >= vt && st0 + sysH <= vb) return; // 첫 줄이 이미 화면에 다 보이면 (다음 줄이 안 보여도) 악보를 움직이지 않는다 (재생을 눌렀다고 위로 밀려 올라가지 않게). 두 번째 줄부터는 화면이 커도 줄이 바뀔 때마다 올린다
-      layout.scrollTo = { top: to, until: performance.now() + 2400 }; // 부드럽게 올라가는 중에 손을 대면 브라우저가 그 자리에서 멈춰 버린다 → 아래에서 목표까지 마저 보낸다
-      slowScroll(sheet, to, reduce);
+      // 올라가는 시간은 한 줄을 연주하는 시간에 비례한다 (빠른 곡에서도 다음 줄이 시작되기 전에 자리를 잡도록). 느린 곡은 예전처럼 최대 2.2초
+      const dur = Math.max(450, Math.min(2200, n * N * (play.on && play.beatSec ? play.beatSec : 60 / state.bpm) * 500));
+      layout.scrollTo = { top: to, until: performance.now() + dur + 200 }; // 부드럽게 올라가는 중에 손을 대면 브라우저가 그 자리에서 멈춰 버린다 → 아래에서 목표까지 마저 보낸다
+      slowScroll(sheet, to, reduce, dur);
     }
   }
   // 알갱이(종이 질감)는 악보와 같이 올라가도록 스크롤에 맞춰 옮긴다
@@ -842,7 +866,7 @@
     const H = 46, k = H / 542;
     return `<g id="cn" class="b0" style="--beat:${f1(60 / state.bpm * 100) / 100}s" transform="translate(${f1(ax + 170 * k)} ${f1(ay - 370 * k)}) scale(${k.toFixed(4)})" pointer-events="none"><g class="cn-fade">` +
       `<path d="M-120 904H960" stroke="currentColor" stroke-width="7" stroke-linecap="round" opacity=".25"/>` +
-      `<image href="anim/stool.webp" x="148" y="772" width="168" height="130"/><g class="cn-piano"><image href="anim/piano.webp" x="318" y="440" width="664" height="468"/></g>` +
+      `<g class="cn-stool"><image href="anim/stool.webp" x="148" y="772" width="168" height="130"/></g><g class="cn-piano"><image href="anim/piano.webp" x="318" y="440" width="664" height="468"/></g>` +
       `<g class="cn-f f1"><path class="ink" d="M40 760L20 898M40 760L64 898"/><g class="ub"><path class="ink" d="M40 632V760"/><path class="ink" d="M40 650L14 706"/><path class="ink" d="M40 650L78 700L48 672"/></g><g class="bh"><circle class="ink" cx="40" cy="590" r="36"/><path class="thin" style="stroke-width:6" d="M24 586Q29 593 34 586M46 586Q51 593 56 586"/><path class="thin" style="stroke-width:6" d="M33 602Q40 608 47 602"/></g></g>` +
       `<g class="cn-f f2"><circle class="ink" cx="236" cy="592" r="36"/><circle cx="252" cy="586" r="6" fill="currentColor"/><path class="thin" style="stroke-width:6" d="M248 606Q256 612 264 606"/><path class="ink" d="M232 628L226 770L318 770L318 898"/><path class="ink" d="M232 650L292 700L346 730"/></g>` +
       `<g class="cn-f f3"><g class="fx"><path class="thin" d="M270 430L254 395M336 420L338 382M404 450L434 422"/></g><circle class="ink" cx="196" cy="606" r="36"/><circle cx="212" cy="600" r="6" fill="currentColor"/><path class="thin" style="stroke-width:6" d="M202 582L230 590"/><path class="ink" style="stroke-width:12" d="M214 628L228 628"/><path class="ink" d="M208 640L236 770L318 770L318 898"/>` +
@@ -852,26 +876,23 @@
   }
   // 카운트인 박(1~4컷): 마지막 클릭이 항상 4컷(내려치기)이 되도록 뒤에서부터 맞춘다. 0이면 숨김
   ['anim/piano.webp', 'anim/stool.webp'].forEach(u => { new Image().src = u; });
-  // 지금 시각에 보여줄 컷(0~4). 클릭 N번 + 연주 시작 순간을 합쳐 마지막이 항상 4컷(내려치기)이 되도록 뒤에서부터 맞춘다:
-  // 4/4는 클릭 1~4 = 1~4컷, 3/4는 클릭 1~3 = 1~3컷 + 연주 첫 박 = 4컷. 내려치는 손이 닿는 순간이 박에 오도록 4컷은 조금 일찍 바꾼다
+  // 지금 시각에 보여줄 컷(0~4). 4컷(내려치기)은 언제나 연주가 시작되는 순간에 나온다. 그 앞 박들은 박 단위로 채운다:
+  // 4박은 인사·앉기(의자가 멀리)·의자 당기기(5컷)·손 들기, 3박은 인사·앉기·손 들기, 2박은 앉기·손 들기. 내려치는 손이 닿는 순간이 박에 오도록 4컷은 조금 일찍 바꾼다
   function cnFrameNow(now) {
-    const K = play.clicks.length, M = K < 4 ? K + 1 : K, bs = play.beatSec;
+    const N = play.N, bs = play.beatSec;
+    const seq = N >= 4 ? [1, 2, 5, 3] : N === 3 ? [1, 2, 3] : N === 2 ? [2, 3] : [3];
     const tv = now - (audio.ctx && audio.ctx.outputLatency ? audio.ctx.outputLatency : 0); // 소리가 실제로 들리는 시각에 맞춘다
-    let f = K >= 4 ? 1 : 0, t4 = 0;
-    for (let pi = 0; pi < M; pi++) {
-      const T = pi < K ? play.startAt + play.clicks[pi] * bs : play.t0;
-      const fr = Math.max(1, pi - (M - 4) + 1);
-      if (fr === 4) t4 = T;
-      if (tv >= T - (fr === 4 ? 0.15 * bs : 0)) f = fr;
-    }
-    if (f === 4 && tv > t4 + bs) f = 0; // 내려친 뒤 한 박 동안 서서히 사라진다
+    let f = seq[0] === 1 ? 1 : 0;
+    seq.forEach((fr, p) => { if (tv >= play.startAt + p * bs) f = fr; });
+    if (tv >= play.t0 - 0.15 * bs) f = 4;
+    if (f === 4 && tv > play.t0 + bs) f = 0; // 내려친 뒤 한 박 동안 서서히 사라진다
     return f;
   }
   function cnSet(f) {
     const g = document.getElementById('cn'); if (!g) return;
     if (g.dataset.f === String(f)) return;
     g.dataset.f = String(f);
-    g.setAttribute('class', 'b' + f);
+    g.setAttribute('class', 'b' + f + (play.N >= 4 ? ' v4' : ''));
     if (f) { const w = g.querySelector('.cn-fade'); w.style.animation = 'none'; void w.getBoundingClientRect(); w.style.animation = ''; }
   }
 

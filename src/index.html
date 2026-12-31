@@ -89,7 +89,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .sheet .sys-label { font-family: var(--font); font-size: 12px; font-weight: 700; fill: var(--ink); }
 .sheet .sys-label.src { font-family: Georgia, "Times New Roman", serif; font-size: 12px; font-weight: 400; font-style: italic; fill: #8c7b62; }
 #cursor { position: absolute; left: 0; top: 0; width: 3px; border-radius: 1.5px; background: var(--red); opacity: .9; pointer-events: none; z-index: 2; will-change: transform; }
-.sys.gone { visibility: hidden; }
 .pgc #cursor { will-change: auto; }
 
 /* 피아노 아이콘 토글 */
@@ -146,7 +145,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .in-quote p.s2 { margin-left: 16%; }
 .in-quote p.s3 { margin-left: 32%; }
 .in-quote em { font-style: italic; color: rgba(29,23,16,.72); }
-@keyframes inBreath { 0%, 100% { opacity: .35; } 50% { opacity: .95; } }
 #introHint { position: absolute; top: 0; right: 0; pointer-events: none; transform-origin: 100% 0; will-change: transform; }
 #introHint::before { content: ''; position: absolute; inset: 0; background: linear-gradient(45deg, rgba(30,16,4,0) 50%, rgba(30,16,4,.42) 50%, rgba(30,16,4,.18) 70%, rgba(30,16,4,0) 100%); clip-path: polygon(0 0, 100% 0, 100% 100%); }
 #introHint i { position: absolute; inset: 0; filter: drop-shadow(-3px 6px 6px rgba(30,16,4,.38)); }
@@ -204,6 +202,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #score #cn.b4 .cn-piano { animation: cnShk calc(var(--beat) * .4) linear calc(var(--beat) * .14) both; }
 #score #cn.b4 .lean { animation: cnLean calc(var(--beat) * .16) ease-in both; }
 #score #cn.b4 .cn-fade { animation: cnFo var(--beat) linear both; }
+/* 4박 곡: 의자가 피아노에서 멀리 놓여 있다가 3박째에 당겨진다 */
+#score #cn.b5 .f2 { opacity: 1; }
+#score #cn.v4.b2 .cn-stool { transform: translateX(-70px); }
+#score #cn.v4.b2 .f2 { animation: cnSitFar calc(var(--beat) * .5) ease-out both; }
+#score #cn.b5 .cn-stool, #score #cn.b5 .f2 { animation: cnPull calc(var(--beat) * .75) ease-in-out both; }
+@keyframes cnSitFar { 0% { transform: translate(-150px, -30px); opacity: 0; } 100% { transform: translateX(-70px); opacity: 1; } }
+@keyframes cnPull { 0% { transform: translateX(-70px); } 100% { transform: none; } }
 @keyframes cnBowU { 0% { transform: scaleY(1); } 35%, 65% { transform: scaleY(.84); } 100% { transform: scaleY(1); } }
 @keyframes cnBowH { 0% { transform: translateY(0) rotate(0); } 35%, 65% { transform: translateY(30px) rotate(12deg); } 100% { transform: translateY(0) rotate(0); } }
 @keyframes cnSit { 0% { transform: translate(-80px, -30px); opacity: 0; } 100% { transform: none; opacity: 1; } }
@@ -391,13 +396,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .kbody[aria-checked="true"] .wk { box-shadow: 0 4px 0 #d4d7df, 0 8px 0 #b1b5c1, 0 11px 0 #8c91a0, 0 13px 7px rgba(0,0,0,.65), inset 0 -4px 5px rgba(0,0,0,.10), inset 5px 0 6px -4px rgba(0,0,0,.14), inset -5px 0 6px -4px rgba(0,0,0,.10); }
 .kbody[aria-checked="true"] .wk.sel { box-shadow: 0 1px 0 #a05f2e, 0 2px 3px rgba(0,0,0,.45), inset 0 6px 8px rgba(0,0,0,.18), inset 0 -2px 3px rgba(255,255,255,.25); }
 
-.mode-old { display: flex; flex-direction: column; gap: 6px; width: 64px; }
-.seg { flex: 1; min-height: 44px; border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px; font-weight: 600; }
-.seg[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
-.readout { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 130px; }
-.readout .name { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; }
-.readout .sig { color: var(--muted); font-size: 13px; }
 
 /* 레벨, 템포, 손 */
 .levels { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -439,7 +438,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .tbar { position: relative; height: 8px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); }
 .tbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: #a8966f; }
 .tbar b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid #a8966f; left: 0; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
-.tbarl { display: flex; justify-content: space-between; margin-top: 4px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .tdial { --sp: 32px; position: relative; flex: 1 1 auto; min-height: 160px; margin-top: 8px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 4%, #000 96%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 4%, #000 96%, transparent 100%); }
 .tdial.drag { cursor: grabbing; }
 .tdial:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 12px; }
@@ -473,7 +471,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.1.12</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.1.13</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -506,7 +504,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612310538'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612310902'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -515,7 +513,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612310538"></script>
-<script src="app.js?v=202612310538"></script>
+<script src="engine.js?v=202612310902"></script>
+<script src="app.js?v=202612310902"></script>
 </body>
 </html>
