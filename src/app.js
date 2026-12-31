@@ -88,7 +88,44 @@
   }
 
   // 박 위치 → x (마디 시작 x 기준). 재생 막대도 같은 식을 쓴다.
-  const xOfBeat = (barX0, W, beat, N) => barX0 + 30 + beat * ((W - 54) / (N || 3));
+  const xOfBeat = (barX0, W, beat, N, wp) => {
+    if (!wp) return barX0 + 30 + beat * ((W - 54) / (N || 3));
+    const bs = wp.bs, xs = wp.xs;
+    let j = 0; while (j < bs.length - 2 && beat > bs[j + 1]) j++;
+    const t = bs[j + 1] > bs[j] ? Math.max(0, Math.min(1, (beat - bs[j]) / (bs[j + 1] - bs[j]))) : 0;
+    return barX0 + 30 + xs[j] + t * (xs[j + 1] - xs[j]);
+  };
+  // 임시표가 붙은 음표는 왼쪽에 임시표 자리(앞 음표와의 간격 약 23px)가 있어야 앞 음표와 겹치지 않는다.
+  // 16분음표 같은 빠른 구간은 박 위치에 비례해 놓으면 간격이 그보다 좁으므로, 그 구간만 넓히고 나머지를 줄여 마디 폭은 그대로 둔다.
+  // 두 손과 재생 막대가 같은 가로 위치를 써야 하므로 마디 단위로 한 번 계산한다. 늘릴 구간이 없으면 null(원래의 비례 배치)
+  const ACC_NEED = 23;
+  function barWarp(dbar, sigAlters, W, N) {
+    const accAt = new Set(), beats = new Set([0, N]);
+    ['rh', 'lh'].forEach(h => {
+      const st = {};
+      (dbar[h] || []).forEach(ev => {
+        beats.add(ev.beat);
+        if (ev.rest || !ev.notes || !ev.notes.length) return;
+        ev.notes.map(n => ({ n, pos: n.oct * 7 + n.li })).sort((p, q) => q.pos - p.pos).forEach(o => {
+          const k = o.n.li + ':' + o.n.oct, cur = k in st ? st[k] : sigAlters[o.n.li];
+          if (cur !== o.n.alter) { accAt.add(ev.beat); st[k] = o.n.alter; }
+        });
+      });
+    });
+    if (!accAt.size) return null;
+    const bs = [...beats].sort((p, q) => p - q), avail = W - 54, k = avail / N;
+    const base = [], need = [];
+    for (let j = 0; j + 1 < bs.length; j++) { base.push((bs[j + 1] - bs[j]) * k); need.push(accAt.has(bs[j + 1]) ? ACC_NEED : 0); }
+    if (!base.some((b, j) => need[j] > b + 0.01)) return null;
+    const w = base.map((b, j) => Math.max(b, need[j]));
+    const tight = w.map((x, j) => need[j] > base[j] + 0.01);
+    const C = w.reduce((s, x, j) => s + (tight[j] ? x : 0), 0), F = base.reduce((s, x, j) => s + (tight[j] ? 0 : x), 0);
+    let ws;
+    if (F > 0 && avail - C > F * 0.45) ws = w.map((x, j) => (tight[j] ? x : x * (avail - C) / F));
+    else { const T = w.reduce((s, x) => s + x, 0); ws = w.map(x => x * avail / T); }
+    const xs = [0]; ws.forEach(x => xs.push(xs[xs.length - 1] + x));
+    return { bs, xs };
+  }
 
   function restGlyph(it, spec) {
     const { yTop } = spec;
@@ -117,14 +154,14 @@
   };
 
   // 한 손의 한 마디를 그린다. 쉼표, 점음표, 16분음표 보, 꼬리, 2도 화음을 지원한다.
-  function drawBarHand(events, spec, barX0, W, sigAlters, N, gl, tag) {
+  function drawBarHand(events, spec, barX0, W, sigAlters, N, gl, tag, wp) {
     const { b, mid, yOf } = spec;
     const accState = {};
     const stateOf = (li, oct) => { const k = li + ':' + oct; return k in accState ? accState[k] : sigAlters[li]; };
     let out = '';
 
     const info = events.map(ev => {
-      const x = xOfBeat(barX0, W, ev.beat, N);
+      const x = xOfBeat(barX0, W, ev.beat, N, wp);
       if (ev.rest || !ev.notes.length) return { ev, x, rest: true };
       const notes = ev.notes.map(n => ({ n, pos: n.oct * 7 + n.li })).sort((a, c) => c.pos - a.pos);
       const accs = [];
@@ -408,7 +445,7 @@
     let ct0 = Infinity; for (let k = 0; k < n; k++) ct0 = Math.min(ct0, chordY(k, staffSpec('treble', 0)));
     const needRel = ct0 - 15 - (hasTitle ? 17 : 0) - 10, tempoRel = Math.min(defRel, needRel);
     const pad = (narrow && !twoLine ? 122 : 80) + (twoLine ? 34 : 0) + tempoGap + (defRel - tempoRel); // 제목(맨 위 가운데)과 위쪽 아이콘 버튼 자리. 좁은 화면에서는 제목을 버튼 아래로 내린다
-    layout = { n, W, headerW, padX, sysH, top, gap, sysCount, pad, N };
+    layout = { n, W, headerW, padX, sysH, top, gap, sysCount, pad, N, warp: {} };
     const tsp = x => x.p ? `<tspan class="tt" data-p="${x.p}">${x.t}</tspan>` : x.t;
     const titleBody = twoLine
       ? `<tspan x="${f1(cw / 2)}" dy="0">${tparts[0].p ? tsp(tparts[0]) : tparts[0].t}</tspan><tspan x="${f1(cw / 2)}" dy="${fsz + 28}">${tparts.slice(2).map(tsp).join('')}</tspan>`
@@ -440,6 +477,7 @@
         for (let c = 0; c < n; c++) {
           const bi = si * n + c;
           const barX0 = x0 + headerW + c * W;
+          const wp = layout.warp[bi] !== undefined ? layout.warp[bi] : (layout.warp[bi] = barWarp(ott.disp[bi], sig.alters, W, N));
           if (hand === 'rh') {
             const cy = chordY(bi, spec);
             sysChords.push({ x: xOfBeat(barX0, W, 0, N) - 6, y: cy, len: (piece.bars[bi].chord || '').length });
@@ -450,13 +488,13 @@
               out += cnMarkup(tx0 - 14, ty + 10);
             }
           }
-          out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1, bi + ':' + hand);
+          out += drawBarHand(ott.disp[bi][hand], spec, barX0, W, sig.alters, N, piece.comp ? 1.5 : N >= 4 ? 2 : N === 2 ? 2 : 1, bi + ':' + hand, wp);
           ott.reg[bi][hand].forEach(rg => { // 8va/8vb 기호: 이름표 + 점선 + 끝의 갈고리
             const O = OTT[hand], evs = ott.disp[bi][hand], below = O.dir < 0;
             let ext = Infinity;
             for (let k = Math.max(0, rg.i0); k <= rg.i1; k++) (evs[k].notes || []).forEach(nt => { const yy = spec.yOf(nt.oct * 7 + nt.li); ext = below ? (ext === Infinity ? yy : Math.max(ext, yy)) : Math.min(ext, yy); });
             const y = below ? Math.max(spec.yTop + 4 * S + 16, (ext === Infinity ? 0 : ext) + 22) : Math.min(spec.yTop - 15, (ext === Infinity ? 1e9 : ext) - 20);
-            const xa = rg.i1 < 0 ? barX0 : xOfBeat(barX0, W, evs[rg.i0].beat, N), xb = rg.i1 < 0 ? barX0 + W : xOfBeat(barX0, W, evs[rg.i1].beat, N);
+            const xa = rg.i1 < 0 ? barX0 : xOfBeat(barX0, W, evs[rg.i0].beat, N, wp), xb = rg.i1 < 0 ? barX0 + W : xOfBeat(barX0, W, evs[rg.i1].beat, N, wp);
             const x1 = rg.fromPrev ? barX0 + 2 : xa - 9, x2 = rg.toNext ? barX0 + W : xb + 12;
             const label = !rg.fromPrev || c === 0;
             const tx = label ? 26 : 0;
@@ -532,7 +570,7 @@
     let within = g - bar * N;
     if (bar >= SR.BARS) { bar = SR.BARS - 1; within = N; }
     const si = Math.floor(bar / n), c = bar % n;
-    const x = xOfBeat(padX + headerW + c * W, W, within, N);
+    const x = xOfBeat(padX + headerW + c * W, W, within, N, layout.warp[bar]);
     const y = pad + si * sysH + top - 26;
     cur.style.transform = 'translate(' + f1(x - 1.5 + (layout.ox || 0)) + 'px,' + (y + (layout.oy || 0)) + 'px)';
     if (scroll && si !== layout.lastSys) {
@@ -1201,7 +1239,7 @@
       const g = Math.max(0, Math.min(total - 0.01, nt.gb));
       const bar = Math.floor(g / R.N), within = g - bar * R.N;
       const si = Math.floor(bar / n), c = bar % n;
-      const x = xOfBeat(padX + headerW + c * W, W, within, N);
+      const x = xOfBeat(padX + headerW + c * W, W, within, N, layout.warp[bar]);
       const y0 = pad + si * sysH;
       const spec = nt.midi >= 60 ? staffSpec('treble', y0 + top) : staffSpec('bass', y0 + top + 40 + gap);
       const sp = recSpell(nt.midi, sig), pos = sp.oct * 7 + sp.li, y = spec.yOf(pos), b = spec.b;
