@@ -202,13 +202,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #score #cn.b4 .cn-piano { animation: cnShk calc(var(--beat) * .4) linear calc(var(--beat) * .14) both; }
 #score #cn.b4 .lean { animation: cnLean calc(var(--beat) * .16) ease-in both; }
 #score #cn.b4 .cn-fade { animation: cnFo var(--beat) linear both; }
-/* 4박 곡: 의자가 피아노에서 멀리 놓여 있다가 3박째에 당겨진다 */
-#score #cn.b5 .f2 { opacity: 1; }
-#score #cn.v4.b2 .cn-stool { transform: translateX(-70px); }
-#score #cn.v4.b2 .f2 { animation: cnSitFar calc(var(--beat) * .5) ease-out both; }
-#score #cn.b5 .cn-stool, #score #cn.b5 .f2 { animation: cnPull calc(var(--beat) * .75) ease-in-out both; }
-@keyframes cnSitFar { 0% { transform: translate(-150px, -30px); opacity: 0; } 100% { transform: translateX(-70px); opacity: 1; } }
-@keyframes cnPull { 0% { transform: translateX(-70px); } 100% { transform: none; } }
 @keyframes cnBowU { 0% { transform: scaleY(1); } 35%, 65% { transform: scaleY(.84); } 100% { transform: scaleY(1); } }
 @keyframes cnBowH { 0% { transform: translateY(0) rotate(0); } 35%, 65% { transform: translateY(30px) rotate(12deg); } 100% { transform: translateY(0) rotate(0); } }
 @keyframes cnSit { 0% { transform: translate(-80px, -30px); opacity: 0; } 100% { transform: none; opacity: 1; } }
@@ -471,7 +464,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.1.13</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.1.14</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -504,7 +497,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612310902'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202612311046'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -513,7 +506,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612310902"></script>
-<script src="app.js?v=202612310902"></script>
+<script src="engine.js?v=202612311046"></script>
+<script src="app.js?v=202612311046"></script>
 </body>
 </html>

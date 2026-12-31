@@ -379,6 +379,12 @@
     if (avail / 4 < (dense ? (N === 4 ? 285 : 230) : 165)) n = 2;
     // 아무리 좁은 화면이어도 한 줄에 두 마디는 표시한다 (한 마디만 남기지 않는다). 단 비르투오조(레벨 7)는 16분음표 때문에 예전처럼 한 마디까지 줄인다
     if (dense && avail / 2 < (N === 4 ? 250 : 200)) n = 1;
+    // 음표가 촘촘한 곡(예: Player의 8분음표)은 폭이 좁으면 한 줄에 한 마디만: 가장 가까운 두 음 사이가 16px는 되도록, 한 마디에 필요한 폭(54 + 16px × 박 수 ÷ 최소 간격)을 잰다
+    if (!dense && n === 2) {
+      let dmin = 9;
+      piece.bars.forEach(b => ['rh', 'lh'].forEach(h => { const bs = [...new Set((b[h] || []).map(e => e.beat))].sort((x, y) => x - y); for (let k = 1; k < bs.length; k++) dmin = Math.min(dmin, bs[k] - bs[k - 1]); }));
+      if (avail / 2 < 54 + 16 * N / dmin) n = 1;
+    }
     const W = avail / n;
     const sysCount = SR.BARS / n;
     const sysH = 250;
@@ -565,11 +571,28 @@
   // ---------- 소리 ----------
   const audio = { ctx: null, master: null, comp: null, wave: null };
 
+  // 아이폰 무음(매너) 모드에서도 소리가 나게 한다. 사파리는 웹 오디오를 '효과음'으로 취급해 무음 스위치에 막히므로, 오디오 세션을 '재생(playback)'으로 바꾼다.
+  // 이 속성이 없는 구형 iOS는 소리 없는 <audio>를 계속 재생해 같은 효과를 낸다. 터치 순간(ensureAudio가 불리는 때)에 한 번만 켠다
+  function silentModeSound() {
+    try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch (_) { /* 아래 방법으로 */ }
+    try {
+      const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, s) => { for (let i = 0; i < s.length; i++) b[o + i] = s.charCodeAt(i); };
+      w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+      b.fill(128, 44); // 8비트 무음
+      let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+      const el = new Audio('data:audio/wav;base64,' + btoa(s));
+      el.loop = true; el.volume = 0.01; el.setAttribute('playsinline', '');
+      const p = el.play(); if (p && p.catch) p.catch(() => {});
+      audio.silent = el;
+    } catch (_) { /* 지원하지 않으면 그대로 */ }
+  }
   function ensureAudio() {
     if (!audio.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
       audio.ctx = new AC(); audio.born = performance.now();
+      silentModeSound();
       const comp = audio.ctx.createDynamicsCompressor();
       audio.comp = comp;
       audio.master = audio.ctx.createGain();
@@ -866,7 +889,7 @@
     const H = 46, k = H / 542;
     return `<g id="cn" class="b0" style="--beat:${f1(60 / state.bpm * 100) / 100}s" transform="translate(${f1(ax + 170 * k)} ${f1(ay - 370 * k)}) scale(${k.toFixed(4)})" pointer-events="none"><g class="cn-fade">` +
       `<path d="M-120 904H960" stroke="currentColor" stroke-width="7" stroke-linecap="round" opacity=".25"/>` +
-      `<g class="cn-stool"><image href="anim/stool.webp" x="148" y="772" width="168" height="130"/></g><g class="cn-piano"><image href="anim/piano.webp" x="318" y="440" width="664" height="468"/></g>` +
+      `<image href="anim/stool.webp" x="148" y="772" width="168" height="130"/><g class="cn-piano"><image href="anim/piano.webp" x="318" y="440" width="664" height="468"/></g>` +
       `<g class="cn-f f1"><path class="ink" d="M40 760L20 898M40 760L64 898"/><g class="ub"><path class="ink" d="M40 632V760"/><path class="ink" d="M40 650L14 706"/><path class="ink" d="M40 650L78 700L48 672"/></g><g class="bh"><circle class="ink" cx="40" cy="590" r="36"/><path class="thin" style="stroke-width:6" d="M24 586Q29 593 34 586M46 586Q51 593 56 586"/><path class="thin" style="stroke-width:6" d="M33 602Q40 608 47 602"/></g></g>` +
       `<g class="cn-f f2"><circle class="ink" cx="236" cy="592" r="36"/><circle cx="252" cy="586" r="6" fill="currentColor"/><path class="thin" style="stroke-width:6" d="M248 606Q256 612 264 606"/><path class="ink" d="M232 628L226 770L318 770L318 898"/><path class="ink" d="M232 650L292 700L346 730"/></g>` +
       `<g class="cn-f f3"><g class="fx"><path class="thin" d="M270 430L254 395M336 420L338 382M404 450L434 422"/></g><circle class="ink" cx="196" cy="606" r="36"/><circle cx="212" cy="600" r="6" fill="currentColor"/><path class="thin" style="stroke-width:6" d="M202 582L230 590"/><path class="ink" style="stroke-width:12" d="M214 628L228 628"/><path class="ink" d="M208 640L236 770L318 770L318 898"/>` +
@@ -876,14 +899,13 @@
   }
   // 카운트인 박(1~4컷): 마지막 클릭이 항상 4컷(내려치기)이 되도록 뒤에서부터 맞춘다. 0이면 숨김
   ['anim/piano.webp', 'anim/stool.webp'].forEach(u => { new Image().src = u; });
-  // 지금 시각에 보여줄 컷(0~4). 4컷(내려치기)은 언제나 연주가 시작되는 순간에 나온다. 그 앞 박들은 박 단위로 채운다:
-  // 4박은 인사·앉기(의자가 멀리)·의자 당기기(5컷)·손 들기, 3박은 인사·앉기·손 들기, 2박은 앉기·손 들기. 내려치는 손이 닿는 순간이 박에 오도록 4컷은 조금 일찍 바꾼다
+  // 지금 시각에 보여줄 컷(0~4). 카운트인은 언제나 3박: 인사·앉기·손 들기 다음, 연주가 시작되는 순간 4컷(내려치기).
+  // 내려치는 손이 닿는 순간이 박에 오도록 4컷은 조금 일찍 바꾼다
   function cnFrameNow(now) {
-    const N = play.N, bs = play.beatSec;
-    const seq = N >= 4 ? [1, 2, 5, 3] : N === 3 ? [1, 2, 3] : N === 2 ? [2, 3] : [3];
+    const bs = play.beatSec;
     const tv = now - (audio.ctx && audio.ctx.outputLatency ? audio.ctx.outputLatency : 0); // 소리가 실제로 들리는 시각에 맞춘다
-    let f = seq[0] === 1 ? 1 : 0;
-    seq.forEach((fr, p) => { if (tv >= play.startAt + p * bs) f = fr; });
+    let f = 1;
+    for (let p = 1; p < 3; p++) if (tv >= play.startAt + p * bs) f = p + 1;
     if (tv >= play.t0 - 0.15 * bs) f = 4;
     if (f === 4 && tv > play.t0 + bs) f = 0; // 내려친 뒤 한 박 동안 서서히 사라진다
     return f;
@@ -892,7 +914,7 @@
     const g = document.getElementById('cn'); if (!g) return;
     if (g.dataset.f === String(f)) return;
     g.dataset.f = String(f);
-    g.setAttribute('class', 'b' + f + (play.N >= 4 ? ' v4' : ''));
+    g.setAttribute('class', 'b' + f);
     if (f) { const w = g.querySelector('.cn-fade'); w.style.animation = 'none'; void w.getBoundingClientRect(); w.style.animation = ''; }
   }
 
@@ -944,8 +966,8 @@
     play.next = 0;
     play.startAt = audio.ctx.currentTime + 0.15;
     play.N = state.piece.beats || 3;
-    play.clicks = state.piece.clicks || Array.from({ length: play.N }, (_, i) => i);
-    play.t0 = play.startAt + play.N * play.beatSec; // 한 마디 카운트인
+    play.clicks = [0, 1, 2]; // 박자와 상관없이 카운트인은 언제나 3박 (인사·앉기·손 들기, 곡이 시작되는 순간 내려치기)
+    play.t0 = play.startAt + 3 * play.beatSec;
     play.clicks.forEach((b, i) => click(play.startAt + b * play.beatSec, i === 0));
     play.on = true;
     { const g = document.getElementById('cn'); if (g) { g.style.setProperty('--beat', play.beatSec + 's'); delete g.dataset.f; } cnSet(0); }
