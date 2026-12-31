@@ -612,7 +612,8 @@
   // 아이폰 무음(매너) 모드에서도 소리가 나게 한다. 사파리는 웹 오디오를 '효과음'으로 취급해 무음 스위치에 막히므로, 오디오 세션을 '재생(playback)'으로 바꾼다.
   // 이 속성이 없는 구형 iOS는 소리 없는 <audio>를 계속 재생해 같은 효과를 낸다. 터치 순간(ensureAudio가 불리는 때)에 한 번만 켠다
   function silentModeSound() {
-    try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch (_) { /* 아래 방법으로 */ }
+    try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; if (navigator.audioSession.type === 'playback') return; } } catch (_) { /* 아래 방법으로 */ }
+    if (audio.silent) return;
     try {
       const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, s) => { for (let i = 0; i < s.length; i++) b[o + i] = s.charCodeAt(i); };
       w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
@@ -2591,4 +2592,5 @@
       window.addEventListener('load', () => setTimeout(() => navigator.serviceWorker.register('sw.js').catch(() => {}), 2500));
     }
   } catch (e) { /* 저장 기능 없이도 앱은 동작 */ }
+
 })();
