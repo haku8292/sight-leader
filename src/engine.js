@@ -1326,6 +1326,7 @@
     const list = KW[styleId][key.mode === 'major' ? 'M' : 'm'];
     return list && list.length ? list : null;
   }
+  let kwLastBpm = 0; // 바로 앞 페이지의 원곡 템포 (다음 페이지는 되도록 다른 템포대의 곡으로 구성한다)
   let kwLastPage = []; // 바로 앞 페이지에서 쓴 원곡 조각 (다음 페이지는 같은 마디를 최대한 쓰지 않는다)
   const kwRecent = {}; // 최근에 뽑은 구간(새 악보를 눌렀을 때 같은 게 연속으로 나오지 않게)
   function kwPick(pool, T, rng, memo, okFn) {
@@ -1457,12 +1458,15 @@
       // 한 곡당 조각 수 상한: 처음엔 1(=4마디). 서로 다른 곡이 모자란 조합(얇은 풀)에서만 2(=8마디), 3(=12마디)로 늘린다
       // 이어 붙이는 조각들의 원곡 템포 차이는 20 이내로 맞춘다(곡마다 속도가 달라 분위기가 어색해지지 않게). 조건에 맞는 조합이 없을 때만 30, 그다음 제한 없음으로 넓힌다
       const bpOf = i => pool[i].bpm || 96;
-      for (let spread = 0; spread < KW_SPREADS.length && !ids; spread++) for (let maxPer = 1; maxPer <= 3 && !ids; maxPer++) {
+      // 서로 다른 곡 4개를 못 모으는 박자·템포대(곡이 3개뿐이거나 느린 곡들)도 가끔 나오도록, 세 번에 한 번은 한 곡에서 2조각까지 허용하며 시작한다
+      const mp0 = rng() < 1 / 3 ? 2 : 1;
+      // 앞 페이지와 템포가 20 이상 다른 곡들로 먼저 시도하고, 안 되면(해당 템포대의 곡이 없을 때) 제한 없이 다시 한다
+      for (let avoid = kwLastBpm ? 1 : 0; avoid >= 0 && !ids; avoid--) for (let spread = 0; spread < KW_SPREADS.length && !ids; spread++) for (let maxPer = mp0; maxPer <= 3 && !ids; maxPer++) {
         for (let tries = 0; tries < 40 && !ids; tries++) {
           const cnt = {}, picked = [], pick = [];
           let meter = null, fail = false, bmin = 1e9, bmax = -1e9;
           for (let si = 0; si < NSEG && !fail; si++) {
-            const okBase = i => Math.max(bmax, bpOf(i)) - Math.min(bmin, bpOf(i)) <= KW_SPREADS[spread] && (cnt[pool[i].f] || 0) < maxPer && !picked.some(j => pool[j].f === pool[i].f && Math.abs(pool[j].s - pool[i].s) < SEG) && (meter === null || KW_METERS[pool[i].m].N === meter);
+            const okBase = i => (!avoid || Math.abs(bpOf(i) - kwLastBpm) >= 20) && Math.max(bmax, bpOf(i)) - Math.min(bmin, bpOf(i)) <= KW_SPREADS[spread] && (cnt[pool[i].f] || 0) < maxPer && !picked.some(j => pool[j].f === pool[i].f && Math.abs(pool[j].s - pool[i].s) < SEG) && (meter === null || KW_METERS[pool[i].m].N === meter);
             // 직전 페이지에서 쓴 마디와 겹치는 조각은 먼저 빼고 고른다. 후보가 없을 때(원곡이 적은 작곡가)만 겹침을 허용한다
             const fresh = i => !kwLastPage.some(u => u.f === pool[i].f && Math.abs(u.s - pool[i].s) < SEG);
             let ix = kwPick(pool, T, rng, memo + si, i => okBase(i) && fresh(i) && segOk(pool[i], si, tries < 20));
@@ -1479,6 +1483,7 @@
     }
     const ws = ids.map(i => pool[i]), os = ids.map(() => 0);
     kwLastPage = ws.map(w => ({ f: w.f, s: w.s }));
+    kwLastBpm = ws.reduce((a, w) => a + (w.bpm || 96), 0) / ws.length;
     // 박 수(N)가 같은 박자끼리 섞는다 (4/4와 2/2는 4박, 3/4와 6/8은 3박). 섞였으면 4/4 또는 3/4로 적는다
     const names = ws.map(w => w.m), mname = names.every(x => x === names[0]) ? names[0] : (KW_METERS[names[0]].N === 4 ? '4/4' : KW_METERS[names[0]].N === 3 ? '3/4' : names[0]);
     const A = Object.assign({}, ws[0], { m: mname }), mt = KW_METERS[mname], N = mt.N, kit = styleKit(key), sp = kwSpeller(key);
