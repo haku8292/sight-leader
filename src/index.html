@@ -61,7 +61,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .stage { position: relative; flex: 1; min-height: 0; }
 
 /* 악보 */
-.sheet { position: absolute; inset: 0; overflow: auto; z-index: 1; -webkit-overflow-scrolling: touch; }
+.sheet { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; position: absolute; inset: 0; overflow: auto; z-index: 1; -webkit-overflow-scrolling: touch; }
 /* 종이 바탕은 스크롤하지 않는 별도 층: 재생 중 악보가 올라갈 때 바탕을 다시 그리지 않는다. 페이지를 넘길 때의 복사본(.pgc)만 자기 바탕을 가진다 */
 .paper::after, .sheet.pgc {
 
@@ -155,7 +155,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .in-flap { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; filter: drop-shadow(-3px 6px 9px rgba(30,16,4,.38)); }
 .in-back { position: absolute; inset: 0; background: linear-gradient(120deg, rgb(214,198,160), rgb(204,186,146) 55%, rgb(217,201,164)); }
 .in-shade { position: absolute; inset: 0; }
-#pgCorner { position: absolute; top: 0; right: 0; width: 170px; height: 170px; z-index: 5; touch-action: none; cursor: grab; }
+#pgCorner { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; position: absolute; top: 0; right: 0; width: 170px; height: 170px; z-index: 5; touch-action: none; cursor: grab; }
 .pgwrap.cn .pgfold, .pgwrap.cn .pgback { left: 0; right: auto; width: 100%; top: 0; bottom: 0; box-shadow: none; }
 .pgwrap.cn .pgflap { filter: drop-shadow(-3px 6px 9px rgba(30,16,4,.38)); }
 .sheet, #score { touch-action: manipulation; }
@@ -203,23 +203,52 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #score #cn.b4 .lean { animation: cnLean calc(var(--beat) * .16) ease-in both; }
 #score #cn.b4 .cn-fade { animation: cnFo var(--beat) linear both; }
 /* 연습 타이머: 악보 첫 줄 오른쪽의 원형 시계(꺼짐이 기본) + 누르면 커지는 12조각 설정창 */
-#score .tmr { cursor: pointer; opacity: 0; pointer-events: none; } /* 임시: 자명종 숨김 */
+#score .tmr { cursor: pointer; transition: transform .4s cubic-bezier(.2, .8, .2, 1), scale .15s ease-out; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* 켤 때: 아이콘이 시계판 크기까지 커진 뒤(0.4s) 페이드아웃되고, 그 자리에 설정 시계가 겹쳐 나타남 / 끌 때는 반대 */
+#score .tmr .tm-parts, #score .tmr .tm-dimg { transition: opacity .3s ease .35s; }
+#score .tmr.off .tm-parts, #score .tmr.off .tm-dimg { opacity: 0; transition: opacity .3s ease; }
+#score .tmr.press { scale: .84; transition: scale .4s ease-out, transform .4s cubic-bezier(.2, .8, .2, 1); }
+#score .tmr { scale: 1; }
+#score .tmr.off { transition: transform .4s cubic-bezier(.2, .8, .2, 1) .3s; }
+#score .tmr.off .tm-hit { display: none; }
+#score .tmr .tm-ico { pointer-events: none; transition: transform .4s ease .3s, opacity .2s ease .3s; transform: rotate(0deg); opacity: 1; }
+#score .tmr:not(.off) .tm-ico { transform: rotate(180deg); opacity: 0; transition: transform .4s ease, opacity .3s ease .35s; }
+#score .tmr .tm-dflat { opacity: 0; pointer-events: none; }
+/* 진행 중(돌아가는·일시정지·알람) 시계 아이콘: 몸통(시계 테두리·귀·다리·태엽)은 글자색과 같은 검정 단색 */
+#score .tmr.run .tm-dflat, #score .tmr.pause .tm-dflat, #score .tmr.pend .tm-dflat, #score .tmr.alarm .tm-dflat { opacity: 1; }
+#score .tmr.run .tm-body, #score .tmr.pause .tm-body, #score .tmr.pend .tm-body, #score .tmr.alarm .tm-body { filter: url(#tmInkF); }
 #score .tmr .tm-wedge { fill: var(--ink); }
-#score .tmr:not(.off) .im-off, #score .tmr.off .im-on { display: none; }
+#score .tmr.set .tm-wedge { fill: var(--accent); }
+#score .tmr.warn .tm-wedge { fill: #d98a2b; }
+#score .tmr.crit .tm-wedge { fill: var(--red); }
+#score .tmr .tm-pz { fill: rgba(120, 196, 246, .5); display: none; }
+#score .tmr.pause .tm-pz { display: inline; }
+#score .tmr .kw { transform-box: fill-box; transform-origin: center; }
+#score .tmr .ke { fill: #40342a; stroke: #120e0a; stroke-width: .8; opacity: 0; }
+#score .tmr.run .kw, #score .tmr.pause .kw { animation: tmWind 2.4s linear infinite; }
+#score .tmr.run .ke, #score .tmr.pause .ke { animation: tmEdge 2.4s linear infinite; }
+#score .tmr.pause .kw, #score .tmr.pause .ke { animation-play-state: paused; }
+@keyframes tmWind { 0%, 100% { transform: scaleY(1); } 25% { transform: scaleY(0.04); } 50% { transform: scaleY(-1); } 75% { transform: scaleY(0.04); } }
+@keyframes tmEdge { 0%, 14%, 36%, 64%, 86%, 100% { opacity: 0; } 22%, 28%, 72%, 78% { opacity: 1; } }
 #score .tmr .tm-num { font: 700 15px system-ui, -apple-system, sans-serif; fill: var(--paper); stroke: var(--ink); stroke-width: 3.2px; paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-#score .tmr.done .im-on { animation: tmDone 1.4s ease-in-out infinite; }
-@keyframes tmDone { 50% { opacity: .45; } }
-.tmr-set { position: absolute; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; background: rgba(18, 12, 6, .5); opacity: 0; transition: opacity .28s; touch-action: none; }
-.tmr-set[hidden] { display: none; }
-.tmr-set.show { opacity: 1; }
-.tmr-card { width: min(72%, 300px); aspect-ratio: 1; transition: transform .32s cubic-bezier(.2, .8, .2, 1); touch-action: none; }
-.tmr-card svg { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .45)); }
-.tmr-card .sl { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; transition: fill .12s; }
-.tmr-card .sl.on { fill: var(--accent); }
-.tmr-card .tm-mid { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; }
-.tmr-card .tm-val .v1 { font: 700 15px system-ui, -apple-system, sans-serif; }
-.tmr-card .tm-val .v2 { font: 700 11px system-ui, -apple-system, sans-serif; fill: var(--accent); }
-.tmr-card .tm-val { font: 700 15px system-ui, -apple-system, sans-serif; fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+#score .tmr .tm-scrim { fill: #000; opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
+#score .tmr.set .tm-scrim { opacity: .55; pointer-events: auto; }
+#score .tmr .tm-ear { display: none; }
+#score .tmr .tm-ear-img.vib { animation: earVib .42s ease-out; }
+@keyframes earVib { 0% { transform: scale(1) rotate(0); } 12% { transform: scale(.8) rotate(-2deg); } 30% { transform: scale(1.05) rotate(4deg); } 45% { transform: scale(.98) rotate(-3deg); } 60% { transform: scale(1.01) rotate(2deg); } 75% { transform: rotate(-1.2deg); } 90% { transform: rotate(.5deg); } 100% { transform: scale(1) rotate(0); } } /* 눌림: 귀가 안쪽(받침 쪽)으로 쑥 들어갔다 튀어나오며 떨린다 */
+#score .tmr .tm-hammer.hl { animation: hamL .34s; }
+#score .tmr .tm-hammer.hr { animation: hamR .34s; }
+@keyframes hamL { 0% { transform: rotate(0); animation-timing-function: ease-in; } 28% { transform: rotate(-41deg); animation-timing-function: ease-out; } 100% { transform: rotate(0); } }
+@keyframes hamR { 0% { transform: rotate(0); animation-timing-function: ease-in; } 28% { transform: rotate(41deg); animation-timing-function: ease-out; } 100% { transform: rotate(0); } }
+#score .tmr .tm-play, #score .tmr .tm-sign, #score .tmr .tm-wedge, #score .tmr .tm-setnum { transition: opacity .3s ease; }
+#score .tmr .tm-setnum { opacity: 0; }
+#score .tmr.set .tm-setnum { opacity: 1; transition: opacity .3s ease .35s; }
+#score .tmr .tm-play, #score .tmr .tm-sign { opacity: 0; }
+#score .tmr.off .tm-wedge { opacity: 0; }
+#score .tmr.set .tm-play, #score .tmr.set .tm-sign, #score .tmr:not(.off) .tm-wedge { transition: opacity .3s ease .35s; }
+#score .tmr.set .tm-play { opacity: 1; fill: var(--ink); stroke: var(--paper); stroke-width: 1.6px; paint-order: stroke; stroke-linejoin: round; }
+#score .tmr.set .tm-sign { opacity: 1; text-anchor: middle; dominant-baseline: central; font: 700 11px system-ui, -apple-system, sans-serif; fill: var(--paper); stroke: var(--ink); stroke-width: 1.4px; paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: central; }
+#score .tmr.set .tm-ear { display: inline; }
 @keyframes cnBowU { 0% { transform: scaleY(1); } 35%, 65% { transform: scaleY(.84); } 100% { transform: scaleY(1); } }
 @keyframes cnBowH { 0% { transform: translateY(0) rotate(0); } 35%, 65% { transform: translateY(30px) rotate(12deg); } 100% { transform: translateY(0) rotate(0); } }
 @keyframes cnSit { 0% { transform: translate(-80px, -30px); opacity: 0; } 100% { transform: none; opacity: 1; } }
@@ -482,7 +511,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.1.20</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.2.0</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -515,7 +544,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202612312158'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202701010152'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -524,7 +553,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202612312158"></script>
-<script src="app.js?v=202612312158"></script>
+<script src="engine.js?v=202701010152"></script>
+<script src="app.js?v=202701010152"></script>
 </body>
 </html>
