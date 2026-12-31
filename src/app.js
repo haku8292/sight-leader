@@ -571,27 +571,22 @@
   // ---------- 소리 ----------
   const audio = { ctx: null, master: null, comp: null, wave: null };
 
-  // 아이폰 무음(매너) 모드에서도 소리가 나게 한다. 사파리는 웹 오디오를 '효과음'으로 취급해 무음 스위치에 막으므로
-  // ① 오디오 세션을 '재생(playback)'으로 바꾸고(지원하는 iOS), ② 소리 없는 <audio>를 계속 재생해 '미디어 재생' 상태로 만든다(둘 다 적용).
-  // <audio>는 손가락을 뗀 순간(touchend/click)에만 재생이 허용되므로 그때마다 멈춰 있으면 다시 시도한다
+  // 아이폰 무음(매너) 모드에서도 소리가 나게 한다. 사파리는 웹 오디오를 '효과음'으로 취급해 무음 스위치에 막히므로, 오디오 세션을 '재생(playback)'으로 바꾼다.
+  // 이 속성이 없는 구형 iOS는 소리 없는 <audio>를 계속 재생해 같은 효과를 낸다. 터치 순간(ensureAudio가 불리는 때)에 한 번만 켠다
   function silentModeSound() {
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { /* 무시 */ }
-    if (audio.silent) return;
+    try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch (_) { /* 아래 방법으로 */ }
     try {
-      const n = 4000, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer), w = (o, s) => { for (let i = 0; i < s.length; i++) b[o + i] = s.charCodeAt(i); };
-      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-      v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-      for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, i % 2 ? 1 : -1, true); // 사실상 들리지 않는 아주 작은 신호 (완전한 0은 건너뛰는 기기가 있다)
+      const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, s) => { for (let i = 0; i < s.length; i++) b[o + i] = s.charCodeAt(i); };
+      w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+      b.fill(128, 44); // 8비트 무음
       let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
       const el = new Audio('data:audio/wav;base64,' + btoa(s));
-      el.loop = true; el.setAttribute('playsinline', '');
+      el.loop = true; el.volume = 0.01; el.setAttribute('playsinline', '');
+      const p = el.play(); if (p && p.catch) p.catch(() => {});
       audio.silent = el;
     } catch (_) { /* 지원하지 않으면 그대로 */ }
   }
-  function silentKick() {
-    try { silentModeSound(); const el = audio.silent; if (el && el.paused) { const p = el.play(); if (p && p.catch) p.catch(() => {}); } } catch (_) { /* 무시 */ }
-  }
-  ['touchend', 'click', 'pointerup'].forEach(t => document.addEventListener(t, silentKick, { passive: true, capture: true }));
   function ensureAudio() {
     if (!audio.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -966,7 +961,6 @@
     applyPending(); // 설정창이 열린 채 재생을 눌렀다면 바뀐 설정부터 반영
     if (!state.piece) return;
     if (!ensureAudio()) { setStatus('이 브라우저는 소리를 지원하지 않아요'); return; }
-    silentKick();
     play.beatSec = 60 / state.bpm;
     play.events = buildTimeline(state.piece);
     play.next = 0;
