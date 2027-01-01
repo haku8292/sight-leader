@@ -116,7 +116,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .pgnotes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .pgnote { position: absolute; left: 0; top: 0; transform-origin: 0 0; white-space: nowrap; text-align: center; line-height: 1.02; color: #c4210f; opacity: .9; mix-blend-mode: multiply; font-family: 'Nanum Pen Script', 'Gaegu', 'Segoe Print', cursive; }
 #pgHint { position: absolute; top: 0; right: 0; width: clamp(44px, 14vw, 64px); aspect-ratio: 1; z-index: 4; pointer-events: none; transition: opacity .15s; }
-#pgHint { transform-origin: 100% 0; transition: opacity .15s, transform 1.6s cubic-bezier(.45,.05,.25,1); }
+#pgHint { transform-origin: 100% 0; transition: opacity .15s, transform 1.6s cubic-bezier(.45,.05,.25,1), filter .3s ease-out; }
+/* 타이머 설정 중(body.tmr-set, app.js tmrUpdate): 화면을 어둡게 덮는 스크린과 같은 밝기(검정 .55 덮음 = 밝기 .45)로 모서리를 어둡게 하고, 눌러도 페이지가 넘어가지 않게 한다 */
+body.tmr-set #pgHint { filter: brightness(.45); }
+body.tmr-set #pgCorner { pointer-events: none; }
 #pgHint.off { transform: scale(0); transition: none; }
 /* 접힌 뒤 드러난 아래쪽 종이는 악보 용지 그대로(아무것도 덮지 않는다). 접힌 선 가까이만 어둡게 눌린다: 실제 페이지 넘김의 그림자와 같은 색 */
 /* 드러난 삼각형은 악보 용지(바탕·가장자리 음영)를 그대로 잘라 맨 위에 얹는다: 재생 중 위로 올라가는 악보가 이 자리에 비쳐 보이지 않게 */
@@ -202,7 +205,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #score #cn.b4 .cn-piano { animation: cnShk calc(var(--beat) * .4) linear calc(var(--beat) * .14) both; }
 #score #cn.b4 .lean { animation: cnLean calc(var(--beat) * .16) ease-in both; }
 #score #cn.b4 .cn-fade { animation: cnFo var(--beat) linear both; }
-/* 연습 타이머: 악보 첫 줄 오른쪽의 원형 시계(꺼짐이 기본) + 누르면 커지는 12조각 설정창 */
+/* 연습 타이머(app.js '연습 타이머' 블록과 한 묶음). 시계 <g id="tmr"> 의 클래스가 모드를 나타낸다:
+   off / set / run / pause / pend / alarm  + 보조: warn crit(남은 시간 색) press(길게 누르는 중) fo(알람 뒤 꺼짐) pv(진행 중에서 설정으로 옴)
+   아래 전환(transition) 지연값(.3s .35s .4s)은 아이콘↔시계 교차 전환을 손으로 맞춘 값이라 따로 바꾸면 어긋난다.
+   (켤 때: 아이콘이 시계판 크기까지 커지며 돌고 → 아이콘은 사라지고 시계판·부품이 나타남 / 끌 때: 그 반대 순서) */
 #score .tmr { cursor: pointer; transition: transform .4s cubic-bezier(.2, .8, .2, 1), scale .15s ease-out; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 /* 켤 때: 아이콘이 시계판 크기까지 커진 뒤(0.4s) 페이드아웃되고, 그 자리에 설정 시계가 겹쳐 나타남 / 끌 때는 반대 */
 #score .tmr .tm-parts, #score .tmr .tm-dimg { transition: opacity .3s ease .35s; }
@@ -213,9 +219,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #score .tmr.off .tm-hit { display: none; }
 #score .tmr .tm-ico { pointer-events: none; transition: transform .4s ease .3s, opacity .2s ease .3s; transform: rotate(0deg); opacity: 1; }
 #score .tmr:not(.off) .tm-ico { transform: rotate(180deg); opacity: 0; transition: transform .4s ease, opacity .3s ease .35s; }
-#score .tmr .tm-dflat { opacity: 0; pointer-events: none; }
-/* 진행 중(돌아가는·일시정지·알람) 시계 아이콘: 몸통(시계 테두리·귀·다리·태엽)은 글자색과 같은 검정 단색 */
-#score .tmr.run .tm-dflat, #score .tmr.pause .tm-dflat, #score .tmr.pend .tm-dflat, #score .tmr.alarm .tm-dflat { opacity: 1; }
+#score .tmr .tm-ring { fill: #3a332c; opacity: 0; pointer-events: none; transition: opacity .3s ease; }
+/* 진행 중(돌아가는·일시정지·알람·알람 대기) 시계: 몸통(테두리 .tm-ring, 귀·다리·태엽 .tm-body)을 옅은 검정 한 색(#3a332c)으로 칠한다. 시계판은 없다(종이색이 비침). 색을 바꾸려면 .tm-ring fill 과 app.js 의 #tmInkF flood-color 를 같이 */
+#score .tmr.run .tm-ring, #score .tmr.pause .tm-ring, #score .tmr.pend .tm-ring, #score .tmr.alarm .tm-ring { opacity: 1; transition: none; }
+/* 진행 중에는 시계판이 없다: 악보 종이색이 그대로 보인다(투명한 테두리만 그린다) */
+#score .tmr.run .tm-dimg, #score .tmr.pause .tm-dimg, #score .tmr.pend .tm-dimg, #score .tmr.alarm .tm-dimg { opacity: 0; transition: none; }
+#score .tmr.set.pv .tm-dimg { opacity: 1; transition: none; }
+#score .tmr.set.pv .tm-ring { opacity: 0; transition: none; }
 #score .tmr.run .tm-body, #score .tmr.pause .tm-body, #score .tmr.pend .tm-body, #score .tmr.alarm .tm-body { filter: url(#tmInkF); }
 #score .tmr .tm-wedge { fill: var(--ink); }
 #score .tmr.set .tm-wedge { fill: var(--accent); }
@@ -231,8 +241,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 @keyframes tmWind { 0%, 100% { transform: scaleY(1); } 25% { transform: scaleY(0.04); } 50% { transform: scaleY(-1); } 75% { transform: scaleY(0.04); } }
 @keyframes tmEdge { 0%, 14%, 36%, 64%, 86%, 100% { opacity: 0; } 22%, 28%, 72%, 78% { opacity: 1; } }
 #score .tmr .tm-num { font: 700 15px system-ui, -apple-system, sans-serif; fill: var(--paper); stroke: var(--ink); stroke-width: 3.2px; paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-#score .tmr .tm-scrim { fill: #000; opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
-#score .tmr.set .tm-scrim { opacity: .55; pointer-events: auto; }
+#score .tm-scrim { fill: #000; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .3s ease-out, visibility 0s .3s; }
+#score .tm-scrim.on { opacity: .55; visibility: visible; pointer-events: auto; transition: opacity .3s ease-out; }
 #score .tmr .tm-ear { display: none; }
 #score .tmr .tm-ear-img.vib { animation: earVib .42s ease-out; }
 @keyframes earVib { 0% { transform: scale(1) rotate(0); } 12% { transform: scale(.8) rotate(-2deg); } 30% { transform: scale(1.05) rotate(4deg); } 45% { transform: scale(.98) rotate(-3deg); } 60% { transform: scale(1.01) rotate(2deg); } 75% { transform: rotate(-1.2deg); } 90% { transform: rotate(.5deg); } 100% { transform: scale(1) rotate(0); } } /* 눌림: 귀가 안쪽(받침 쪽)으로 쑥 들어갔다 튀어나오며 떨린다 */
@@ -511,7 +521,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.2.0</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.2.8</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -544,7 +554,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 </div>
 <script>
-(function () { var BUILD = '202701010152'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202701010917'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -553,7 +563,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202701010152"></script>
-<script src="app.js?v=202701010152"></script>
+<script src="engine.js?v=202701010917"></script>
+<script src="app.js?v=202701010917"></script>
 </body>
 </html>
