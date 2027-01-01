@@ -195,8 +195,11 @@ body.tmr-set #pgCorner { pointer-events: none; }
 #score #cn .cn-f { opacity: 0; }
 #score #cn.b1 .f1, #score #cn.b2 .f2, #score #cn.b3 .f3, #score #cn.b4 .f4 { opacity: 1; }
 #score #cn .burst { opacity: 0; }
+/* 1박: 정면(관객 쪽)으로 허리 굽혀 인사. 정면에서 보면 상체가 앞으로 숙일수록 위아래로 짧아져 보이고(ub scaleY),
+   머리는 관객 쪽으로 다가오며 내려가고(bh 이동+확대), 고개를 숙이니 얼굴은 안 보인다(정수리만). */
 #score #cn.b1 .ub { transform-origin: 40px 760px; animation: cnBowU calc(var(--beat) * .95) ease-in-out both; }
 #score #cn.b1 .bh { transform-origin: 40px 632px; animation: cnBowH calc(var(--beat) * .95) ease-in-out both; }
+#score #cn.b1 .bh .thin { animation: cnBowF calc(var(--beat) * .95) ease-in-out both; }
 #score #cn.b2 .f2 { animation: cnSit calc(var(--beat) * .5) ease-out; }
 #score #cn.b3 .up { animation: cnRise calc(var(--beat) * .7) cubic-bezier(.2, .8, .3, 1) both; }
 #score #cn.b3 .fx { transform-origin: 300px 440px; animation: cnPop calc(var(--beat) * .8) ease-out both; }
@@ -259,8 +262,9 @@ body.tmr-set #pgCorner { pointer-events: none; }
 #score .tmr.set .tm-play { opacity: 1; fill: var(--ink); stroke: var(--paper); stroke-width: 1.6px; paint-order: stroke; stroke-linejoin: round; }
 #score .tmr.set .tm-sign { opacity: 1; text-anchor: middle; dominant-baseline: central; font: 700 11px system-ui, -apple-system, sans-serif; fill: var(--paper); stroke: var(--ink); stroke-width: 1.4px; paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: central; }
 #score .tmr.set .tm-ear { display: inline; }
-@keyframes cnBowU { 0% { transform: scaleY(1); } 35%, 65% { transform: scaleY(.84); } 100% { transform: scaleY(1); } }
-@keyframes cnBowH { 0% { transform: translateY(0) rotate(0); } 35%, 65% { transform: translateY(30px) rotate(12deg); } 100% { transform: translateY(0) rotate(0); } }
+@keyframes cnBowU { 0% { transform: scaleY(1); } 36%, 64% { transform: scaleY(.33); } 100% { transform: scaleY(1); } }
+@keyframes cnBowH { 0% { transform: translateY(0) scale(1); } 36%, 64% { transform: translateY(102px) scale(1.15); } 100% { transform: translateY(0) scale(1); } }
+@keyframes cnBowF { 0%, 12% { opacity: 1; } 28%, 72% { opacity: 0; } 88%, 100% { opacity: 1; } }
 @keyframes cnSit { 0% { transform: translate(-80px, -30px); opacity: 0; } 100% { transform: none; opacity: 1; } }
 @keyframes cnRise { 0% { transform: translateY(120px); } 100% { transform: none; } }
 @keyframes cnPop { 0% { opacity: 0; transform: scale(.6); } 100% { opacity: 1; transform: scale(1); } }
@@ -521,7 +525,7 @@ body.tmr-set #pgCorner { pointer-events: none; }
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.2.8</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.2.9</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -554,7 +558,7 @@ body.tmr-set #pgCorner { pointer-events: none; }
   </div>
 </div>
 <script>
-(function () { var BUILD = '202701010917'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202701011532'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -563,7 +567,7 @@ body.tmr-set #pgCorner { pointer-events: none; }
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202701010917"></script>
-<script src="app.js?v=202701010917"></script>
+<script src="engine.js?v=202701011532"></script>
+<script src="app.js?v=202701011532"></script>
 </body>
 </html>
