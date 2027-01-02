@@ -989,7 +989,7 @@
   // 상태. total: 시작할 때 설정한 초 / left: 남은 초 / last: 마지막으로 시간을 센 시각(performance.now) / setMin: 설정창에서 맞춰 둔 분 /
   // lastSet: 마지막으로 시작한 분(다음에 설정창을 열 때 이 값으로 시작, 처음엔 0 → 기본 10분) / prev: 진행 중에 재설정으로 들어왔을 때 돌아갈 곳({mode,left}) /
   // fo: 알람이 끝난 뒤의 꺼짐(true)이면 아이콘이 '거꾸로 뒤집힌 데서 돌아오며' 나타난다(클래스 fo)
-  const tmr = { mode: 'off', total: 0, left: 0, last: 0, setMin: 10, lastSet: 0, prev: null }, TMR_R = 21; // TMR_R: 시계판 반지름(SVG 단위). 아래 모든 그림 치수의 기준
+  const tmr = { mode: 'off', total: 0, left: 0, last: 0, setMin: 10, lastSet: 0, prev: null, hid: null }, TMR_R = 21; // TMR_R: 시계판 반지름(SVG 단위). 아래 모든 그림 치수의 기준
   const TMR_POS = { x: 34, y: 38 }; // 시계 중심(SVG 좌표): 악보 왼쪽 위 모서리. 설정 때 커진 시계가 화면 밖으로 나가지 않게 하는 보정은 tmrUpdate 의 tx/ty
   // 시계판 위 부채꼴 경로. 12시에서 시계 방향으로 frac(0~1)만큼. 설정 중엔 설정한 분/60, 진행 중엔 남은 초/3600 (1시간이 한 바퀴)
   const tmrWedge = (cx, cy, r, frac) => {
@@ -1012,7 +1012,9 @@
     const wing = `M${f(L)} ${f(t)}V${f(b)}A${RO} ${RO} 0 0 0 ${f(R)} ${f(b)}V${f(t)}A${RO} ${RO} 0 0 0 ${f(L)} ${f(t)}Z` +
       [t, b].map(y => `M${f(bx - HOLE)} ${f(y)}a${HOLE} ${HOLE} 0 1 0 ${2 * HOLE} 0a${HOLE} ${HOLE} 0 1 0 ${-2 * HOLE} 0Z`).join('');
     const ex = L + 0.6, ew = 2 * RO - 1.2, ey = cy - 1.7;   // 날개의 두께(옆면)
-    return `<rect class="tm-k" x="${f(x0)}" y="${f(cy - SH / 2)}" width="${f(bx - x0)}" height="${SH}" rx="${SH / 2}"/>` +
+    // 축의 시작점: 테두리(링) 두께의 한가운데. 링 안쪽(시계판 면)으로 튀어나오면 '못'처럼 보이므로, 링이 위에 덮이는 곳에서 시작한다.
+    const xs = cx + 90.2 * TMR_R / TMR_IMG.r;
+    return `<rect class="tm-k" x="${f(xs)}" y="${f(cy - SH / 2)}" width="${f(bx - xs)}" height="${SH}" rx="${SH / 2}"/>` +
       `<rect class="tm-k" x="${f(wl - 1.9)}" y="${f(cy - 3.2)}" width="1.9" height="6.4" rx=".95"/>` +
       `<rect class="ke tm-k" x="${f(ex)}" y="${f(ey)}" width="${f(ew)}" height="3.4" rx="1.7"/>` +
       `<path class="kw tm-k" fill-rule="evenodd" d="${wing}"/>`;
@@ -1065,7 +1067,7 @@
     return `<g id="tmr" class="tmr off" data-cx="${f(cx)}" data-cy="${f(cy)}" role="button" aria-label="연습 타이머(자명종)">` +
       `<rect class="tm-hit" x="${f(x)}" y="${f(y)}" width="${f(w + 16)}" height="${f(h)}" fill="transparent"/>` +
       // 시계판 말고 나머지(귀·해머·다리·태엽 손잡이)는 꺼짐 상태에서 숨는다. 태엽은 타이머가 도는 동안 날개가 뒤집히듯 돌아 풀리는 모습
-      `<defs><filter id="tmHalo" color-interpolation-filters="sRGB" x="-12%" y="-12%" width="124%" height="124%"><feGaussianBlur in="SourceAlpha" stdDeviation="0.7" result="bl"/><feComponentTransfer in="bl" result="d"><feFuncA type="linear" slope="30" intercept="-2.4"/></feComponentTransfer><feFlood flood-color="#f3ecda"/><feComposite in2="d" operator="in" result="h"/><feMerge><feMergeNode in="h"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="tmInkF" x="-20%" y="-20%" width="140%" height="140%"><feFlood flood-color="#3a332c"/><feComposite in2="SourceAlpha" operator="in"/></filter></defs><g class="tm-parts"><g class="tm-body">` + keyMarkup(cx, cy) + im('', TMR_IMG.parts) + im('tm-ear-img el', TMR_IMG.earL).replace('<image ', `<image style="transform-origin:${f(x + 46 * k)}px ${f(y + 46 * k)}px" `) + im('tm-ear-img er', TMR_IMG.earR).replace('<image ', `<image style="transform-origin:${f(x + 181.7 * k)}px ${f(y + 45.5 * k)}px" `) + `</g>` + im('tm-hammer', TMR_IMG.hammer).replace('<image ', `<image style="transform-origin:${f(cx)}px ${f(cy)}px" `) + `</g>` +
+      `<defs><filter id="tmHalo" color-interpolation-filters="sRGB" x="-12%" y="-12%" width="124%" height="124%"><feGaussianBlur in="SourceAlpha" stdDeviation="0.7" result="bl"/><feComponentTransfer in="bl" result="d"><feFuncA type="linear" slope="30" intercept="-2.4"/></feComponentTransfer><feFlood flood-color="#f3ecda"/><feComposite in2="d" operator="in" result="h"/><feMerge><feMergeNode in="h"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="tmInkF" x="-20%" y="-20%" width="140%" height="140%"><feFlood flood-color="#3a332c"/><feComposite in2="SourceAlpha" operator="in"/></filter><mask id="tmLegM" maskUnits="userSpaceOnUse" x="${f(cx - 70)}" y="${f(cy - 70)}" width="140" height="140"><rect x="${f(cx - 70)}" y="${f(cy - 70)}" width="140" height="140" fill="#fff"/><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(99.6 * TMR_R / TMR_IMG.r + 1.49)}" fill="#000"/></mask></defs><g class="tm-parts"><g class="tm-body">` + keyMarkup(cx, cy) + `<g mask="url(#tmLegM)">` + im('', TMR_IMG.parts) + `</g>` + im('tm-ear-img el', TMR_IMG.earL).replace('<image ', `<image style="transform-origin:${f(x + 46 * k)}px ${f(y + 46 * k)}px" `) + im('tm-ear-img er', TMR_IMG.earR).replace('<image ', `<image style="transform-origin:${f(x + 181.7 * k)}px ${f(y + 45.5 * k)}px" `) + `</g>` + im('tm-hammer', TMR_IMG.hammer).replace('<image ', `<image style="transform-origin:${f(cx)}px ${f(cy)}px" `) + `</g>` +
       im('tm-dimg', TMR_IMG.disc) + `<path class="tm-ring" fill-rule="evenodd" d="${ringPath(cx, cy)}" pointer-events="none"/>` +
       `<path id="tmWedge" class="tm-wedge" d="" pointer-events="none"/>` +
       `<circle class="tm-pz" cx="${f(cx)}" cy="${f(cy)}" r="${TMR_R - 1.5}" pointer-events="none"/>` +
@@ -1091,12 +1093,12 @@
   const SET_SCALE = 2.5; // 시간 설정 중 시계 크기(평소 크기 BASE_SCALE 이 아니라 원래 그림 크기 기준 배율)
   const BASE_SCALE = 0.8; // 꺼짐 아이콘·진행 중 시계 크기(설정 시계 대비 비율이 아니라 원래 크기에 곱하는 값)
   // 화면을 지금 상태(tmr.*)에 맞게 고치는 유일한 함수. 상태를 바꾼 곳은 모두 마지막에 이걸 부른다. 같은 값이면 DOM 을 건드리지 않게 비교해서 쓴다.
-  //   클래스 문자열: 'tmr <모드>' + [진행·정지: 남은 10분 이하 warn(주황) / 5분 이하 crit(빨강), 길게 누르는 중 press(살짝 눌린 모양)] / [꺼짐: 알람 뒤 fo] / [설정: 진행 중에서 왔으면 pv]
+  //   클래스 문자열: 'tmr <모드>' + [진행·정지: 길게 누르는 중 press(살짝 눌린 모양)] / [꺼짐: 알람 뒤 fo] / [설정: 진행 중에서 왔으면 pv]
   //   pv = '진행 중에서 설정으로 온 것' → 시계판이 크림색으로 바로 바뀌고 서서히 나타나는 연출은 건너뛴다.
   function tmrUpdate() {
     const g = $('tmr'); if (!g) return;
     const cx = +g.dataset.cx, cy = +g.dataset.cy, m = tmr.mode, mins = tmr.left / 60;
-    const cls = 'tmr ' + m + (m === 'run' || m === 'pause' ? (mins <= 5 ? ' crit' : mins <= 10 ? ' warn' : '') + (tmrT.press ? ' press' : '') : (m === 'off' && tmr.fo ? ' fo' : m === 'set' && tmr.prev ? ' pv' : ''));
+    const cls = 'tmr ' + m + (m === 'run' || m === 'pause' ? (tmrT.press ? ' press' : '') : (m === 'off' && tmr.fo ? ' fo' : m === 'set' && tmr.prev ? ' pv' : ''));
     if (g.getAttribute('class') !== cls) g.setAttribute('class', cls);
     // 웨지(부채꼴) 각도·숫자 갱신
     const frac = m === 'set' ? tmr.setMin / 60 : m === 'off' ? 0 : tmr.left / 3600;
@@ -1120,14 +1122,19 @@
   let tmrIv = null, tmrShown = -1, tmrDrawn = 0;
   function tmrTick() {
     const now = performance.now(), dt = (now - tmr.last) / 1000; tmr.last = now;
-    if (tmr.mode !== 'run') return;
+    if (tmr.mode !== 'run' || tmr.hid != null) return;
     tmr.left = Math.max(0, tmr.left - Math.min(dt, 1));
     if (tmr.left <= 0) { if (play.on || !$('drawer').hidden) { tmr.mode = 'pend'; tmrUpdate(); } else startAlarm(); } // 0이 되면 알람. 곡이 연주 중이면 곡이 끝난 뒤(진행 바가 첫 마디로 돌아온 1초 뒤)에 울린다
     else if (Math.ceil(tmr.left / 60) !== tmrShown || now - tmrDrawn >= 2000) tmrUpdate();
   }
   function tmrSync() { // 모드에 맞춰 틱을 켜고 끈다
-    if (tmr.mode === 'run') { if (!tmrIv) { tmr.last = performance.now(); tmrIv = setInterval(tmrTick, 250); } } else if (tmrIv) { clearInterval(tmrIv); tmrIv = null; }
+    if (tmr.mode === 'run' && tmr.hid == null) { if (!tmrIv) { tmr.last = performance.now(); tmrIv = setInterval(tmrTick, 250); } } else if (tmrIv) { clearInterval(tmrIv); tmrIv = null; }
   }
+  // 앱이 안 보이는 동안(화면 꺼짐·다른 앱)에는 타이머를 멈춘다: 숨겨질 때 남은 시간을 저장하고, 다시 보이면 그 값으로 되돌려 이어서 돈다. 수동 일시정지(pause)는 건드리지 않는다.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { if (tmr.mode === 'run') { tmr.hid = tmr.left; tmrSync(); } }
+    else if (tmr.hid != null) { tmr.left = tmr.hid; tmr.hid = null; tmr.last = performance.now(); tmrSync(); tmrUpdate(); }
+  });
   // 정지: 꺼짐으로(아이콘만 보임). tmrCancelSet 과 달리 시간·이전 상태를 모두 버린다
   function tmrStop() { tmr.mode = 'off'; tmr.total = tmr.left = 0; tmr.prev = null; tmrUpdate(); }
   // 시간 맞추기에서 −/+ : 5분 단위로 맞춘다. 5의 배수가 아닌 값(남은 시간 11분 등)이면 가까운 5의 배수로 먼저 맞춘다(− → 10, + → 15)

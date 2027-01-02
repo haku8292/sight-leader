@@ -209,7 +209,7 @@ body.tmr-set #pgCorner { pointer-events: none; }
 #score #cn.b4 .lean { animation: cnLean calc(var(--beat) * .16) ease-in both; }
 #score #cn.b4 .cn-fade { animation: cnFo var(--beat) linear both; }
 /* 연습 타이머(app.js '연습 타이머' 블록과 한 묶음). 시계 <g id="tmr"> 의 클래스가 모드를 나타낸다:
-   off / set / run / pause / pend / alarm  + 보조: warn crit(남은 시간 색) press(길게 누르는 중) fo(알람 뒤 꺼짐) pv(진행 중에서 설정으로 옴)
+   off / set / run / pause / pend / alarm  + 보조: press(길게 누르는 중) fo(알람 뒤 꺼짐) pv(진행 중에서 설정으로 옴)
    아래 전환(transition) 지연값(.3s .35s .4s)은 아이콘↔시계 교차 전환을 손으로 맞춘 값이라 따로 바꾸면 어긋난다.
    (켤 때: 아이콘이 시계판 크기까지 커지며 돌고 → 아이콘은 사라지고 시계판·부품이 나타남 / 끌 때: 그 반대 순서) */
 #score .tmr { cursor: pointer; transition: transform .4s cubic-bezier(.2, .8, .2, 1), scale .15s ease-out; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -230,12 +230,9 @@ body.tmr-set #pgCorner { pointer-events: none; }
 #score .tmr.set.pv .tm-dimg { opacity: 1; transition: none; }
 #score .tmr.set.pv .tm-ring { opacity: 0; transition: none; }
 #score .tmr.run .tm-body, #score .tmr.pause .tm-body, #score .tmr.pend .tm-body, #score .tmr.alarm .tm-body { filter: url(#tmInkF); }
-#score .tmr .tm-wedge { fill: var(--ink); }
+#score .tmr .tm-wedge { fill: var(--accent); }   /* 진행 게이지는 모든 상태에서 앱의 활성 주황색(--accent) 한 색 */
 /* 설정 화면: 시계 바깥 윤곽에 밝은 크림색 테두리(후광)를 둘러, 어두운 배경·스크림 위에서도 몸통·다리·태엽·귀가 또렷이 보이게 한다. */
 #score .tmr.set { filter: url(#tmHalo); }
-#score .tmr.set .tm-wedge { fill: var(--accent); }
-#score .tmr.warn .tm-wedge { fill: #d98a2b; }
-#score .tmr.crit .tm-wedge { fill: var(--red); }
 #score .tmr .tm-pz { fill: rgba(120, 196, 246, .5); display: none; }
 #score .tmr.pause .tm-pz { display: inline; }
 #score .tmr .kw { transform-box: fill-box; transform-origin: center; }
@@ -529,7 +526,7 @@ body.tmr-set #pgCorner { pointer-events: none; }
 <div class="app">
   <div class="stage">
     <button class="recbtn" id="recBtn" type="button" aria-label="마이크 채점 켜기/끄기" title="마이크로 내가 친 음을 듣고 빨간 음표로 표시 (실험)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <div class="ver" id="ver" aria-hidden="true">v2.2.10</div>
+    <div class="ver" id="ver" aria-hidden="true">v2.2.11</div>
     <div class="paper" aria-hidden="true"><i class="grain"></i></div>
     <div class="sheet" id="sheet"><svg id="score" role="img" aria-label="생성된 악보"></svg></div>
     <div class="scrim" id="scrim" hidden></div>
@@ -562,7 +559,7 @@ body.tmr-set #pgCorner { pointer-events: none; }
   </div>
 </div>
 <script>
-(function () { var BUILD = '202701021124'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
+(function () { var BUILD = '202701021259'; // 깃허브 페이지에서 열렸을 때만: 서버의 version.txt와 다르면 새 주소(?v=)로 다시 열어 캐시된 옛 화면을 버린다
   if (!/github\.io$/.test(location.hostname)) return;
   fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
     if (!t) return; t = t.trim(); if (!t || t === BUILD) return;
@@ -571,7 +568,7 @@ body.tmr-set #pgCorner { pointer-events: none; }
   }).catch(function () { /* 오프라인이면 그대로 실행 */ });
 })();
 </script>
-<script src="engine.js?v=202701021124"></script>
-<script src="app.js?v=202701021124"></script>
+<script src="engine.js?v=202701021259"></script>
+<script src="app.js?v=202701021259"></script>
 </body>
 </html>
